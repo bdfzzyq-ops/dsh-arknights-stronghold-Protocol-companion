@@ -23,6 +23,13 @@ def find_adb() -> str:
     env = os.environ.get("ARK_ADB")
     if env and Path(env).exists():
         return env
+    # MuMu 12 优先（雷电14 拖拽注入无效，已弃用，见 docs/MUMU.md）
+    mumu_root = Path(r"D:\Program Files\Netease\MuMu")
+    if mumu_root.exists():
+        for pat in ("nx_device/*/shell/adb.exe", "nx_main/adb.exe"):
+            for cand in sorted(mumu_root.glob(pat), reverse=True):
+                if cand.exists():
+                    return str(cand)
     for cand in (
         r"D:\leidian\LDPlayer14\adb.exe",
         r"D:\leidian\LDPlayer9\adb.exe",
@@ -51,6 +58,12 @@ class Device:
         )
 
     def _pick_serial(self) -> str:
+        # MuMu 12 默认没在 adb devices 列表里，先 connect 16384
+        for ep in ("127.0.0.1:16384",):
+            subprocess.run(
+                [self.adb, "connect", ep],
+                capture_output=True, timeout=20, creationflags=CREATE_NO_WINDOW,
+            )
         out = subprocess.run(
             [self.adb, "devices"],
             capture_output=True,
@@ -61,8 +74,10 @@ class Device:
         devs = [ln.split("\t")[0] for ln in out.splitlines()[1:] if "\tdevice" in ln]
         if not devs:
             raise RuntimeError(
-                "没有可用设备。先启动雷电模拟器，再跑 tools/bootstrap.ps1。adb: " + self.adb
+                "没有可用设备。先启动 MuMu 12，再跑 tools/bootstrap.ps1。adb: " + self.adb
             )
+        # 优先本机回环（模拟器）
+        devs.sort(key=lambda s: (0 if s.startswith("127.0.0.1") else 1, s))
         return devs[0]
 
     def shell(self, *args: str) -> str:
