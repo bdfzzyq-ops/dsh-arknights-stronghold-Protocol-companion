@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "Arknights Pilot",
+    "description": "Turns the arknights-pilot Python CLI into eight model tools: ark_info / ark_shot / ark_state / ark_act / ark_tap / ark_swipe / ark_calib_get / ark_calib_set. Open Settings → Plugins → Arknights Pilot to set the adb serial, the main in-game nickname, the strategy preference (selfish / support) and whether to auto-join after the room opens, then use the read-only status panel to confirm resolution, adb, game foreground and calibration. Every tool call runs core/cli.py on this machine and drives the LDPlayer emulator; no account, password or captcha is stored and no login API is called. Disabling the bundle removes the tools; the settings stay in $DSH_HOME/arknights-pilot.json.",
+    "detail": "docs/DETAIL.md"
+  }
+}

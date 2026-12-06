@@ -1,0 +1,7 @@
+{
+  "meta": {
+    "title": "明日方舟·卫戍协议陪玩",
+    "description": "把 arknights-pilot 的 Python CLI 变成八个模型工具：ark_info / ark_shot / ark_state / ark_act / ark_tap / ark_swipe / ark_calib_get / ark_calib_set。打开「设置 → 插件 → 明日方舟·卫戍协议陪玩」，填 adb serial、主账号游戏昵称、策略倾向（自私 / 辅助）和开房后是否自动加入，再用只读状态面板确认分辨率、adb、游戏前台与 calib 标定是否就绪。每次工具调用都在本机执行 core/cli.py 驱动雷电模拟器；不保存账号密码或验证码，也不调用任何登录接口。关掉插件后这些工具消失，设置仍留在 $DSH_HOME/arknights-pilot.json。",
+    "detail": "docs/DETAIL.zh.md"
+  }
+}

@@ -1,0 +1,7 @@
+# arknights-pilot bundle patch: mounts the host half (tools + web routes) into a
+# profile layer stack. The row `id` is what a user overrides in the profile's
+# cordis.patch.yml; the row `name` is the module Cordis imports, so it must stay
+# the package name. Keep them different so the plugin card prints two lines.
+- insert:
+    - id: arknights-pilot
+      name: 'arknights-pilot-dsh'

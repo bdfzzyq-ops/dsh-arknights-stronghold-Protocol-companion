@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="96" height="96" viewBox="0 0 96 96" role="img" aria-label="Arknights Pilot">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#25405f"/>
+      <stop offset="1" stop-color="#16273c"/>
+    </linearGradient>
+    <linearGradient id="shield" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#7fc0ff"/>
+      <stop offset="1" stop-color="#3f7bd9"/>
+    </linearGradient>
+  </defs>
+  <rect x="0" y="0" width="96" height="96" rx="22" fill="url(#bg)"/>
+  <path d="M48 16 L74 26 V50 C74 66 62 76 48 82 C34 76 22 66 22 50 V26 Z" fill="none" stroke="url(#shield)" stroke-width="4" stroke-linejoin="round"/>
+  <circle cx="48" cy="44" r="6.5" fill="url(#shield)"/>
+  <path d="M48 52 V66" stroke="url(#shield)" stroke-width="4" stroke-linecap="round"/>
+  <path d="M40 60 L48 68 L56 60" fill="none" stroke="url(#shield)" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="26" cy="72" r="3" fill="#7fc0ff" opacity="0.55"/>
+  <circle cx="70" cy="72" r="3" fill="#7fc0ff" opacity="0.55"/>
+</svg>
