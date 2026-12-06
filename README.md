@@ -1,5 +1,7 @@
 # arknights-pilot · 让 DSH 陪你在明日方舟里打「卫戍协议」
 
+**通过雷电模拟器，让 DSH 陪你玩卫戍协议！**（ADB-driven co-op companion for Arknights: Stronghold Protocol）
+
 给 AI 一双手（ADB 控模拟器）和一个脑子（策略文档），让它用第二个账号进你的房间，跟你一起打双人联机关卡。
 
 > 现状：**手和眼已跑通**（截屏 0.6s、点击 0.14s、模板匹配），游戏本体资源还在下载（2.8.01，12%）。
