@@ -122,6 +122,20 @@ def cmd_swipe(args):
     out({"swipe": [args.x1, args.y1, args.x2, args.y2], "duration": args.ms, "ms": round(ms, 1)})
 
 
+def cmd_type(args):
+    """往当前焦点输入文字（房间号、搜索框）。只输入数字/字母这类，别用来输密码。"""
+    d = build_device(args)
+    ms = d.text(args.value)
+    out({"typed": args.value, "ms": round(ms, 1)})
+
+
+def cmd_state(args):
+    from core import screens
+
+    d = build_device(args)
+    out(screens.detect(d, threshold=args.threshold, tpl_dir=args.tpl_dir))
+
+
 def cmd_back(args):
     out({"back_ms": round(build_device(args).back(), 1)})
 
@@ -232,6 +246,14 @@ def cmd_act(args):
                     d.tap(tx, ty)
                     time.sleep(0.25)
                     d.tap(*btn)
+            elif op == "type":
+                entry["value"] = st.get("value")
+                if not args.dry:
+                    d.text(str(st.get("value", "")))
+            elif op == "state":
+                from core import screens
+
+                entry["state"] = screens.detect(d, threshold=st.get("threshold", 0.85))
             elif op == "wait":
                 entry["seconds"] = st.get("seconds", 1)
                 if not args.dry:
@@ -285,6 +307,15 @@ def main(argv=None):
     p.add_argument("y2", type=int)
     p.add_argument("--ms", type=int, default=300)
     p.set_defaults(func=cmd_swipe)
+
+    p = sub.add_parser("type")
+    p.add_argument("value", help="房间号/搜索词；只允许字母数字 _ . - 空格")
+    p.set_defaults(func=cmd_type)
+
+    p = sub.add_parser("state")
+    p.add_argument("--threshold", type=float, default=0.85)
+    p.add_argument("--tpl-dir", default=None)
+    p.set_defaults(func=cmd_state)
 
     sub.add_parser("back").set_defaults(func=cmd_back)
 

@@ -51,6 +51,8 @@ python core\cli.py shot --out shots\check.png
 | 连点 | `tapmany "x,y;x,y"` | 攒费用、快速连点同一处 |
 | 滑 | `swipe x1 y1 x2 y2 --ms 400` | **放干员 = 从卡片拖到格子** |
 | 返回 | `back` | 退出当前界面（别乱按，可能触发退出确认） |
+| 打字 | `type 123456` | 输房间号/搜索词（只支持字母数字和 `_ . -`） |
+| 认界面 | `state` | 拿 `assets/templates/` 里的模板判断"现在是哪个界面" |
 | 找图 | `match --template assets/templates/x.png` | 判断"现在是不是某个界面" |
 | 格子 | `tile 3 2` | 查第 3 列第 2 行的屏幕坐标 |
 

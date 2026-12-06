@@ -138,8 +138,7 @@ class Device:
     def swipe(self, x1: int, y1: int, x2: int, y2: int, ms: int = 300) -> float:
         return self.shell_batch([f"input swipe {int(x1)} {int(y1)} {int(x2)} {int(y2)} {int(ms)}"])
 
-    def long_press(self, x: int, y: int, ms: int = 800) -> float:
-        return self.shell_batch([f"input swipe {int(x)} {int(y)} {int(x)} {int(y)} {int(ms)}"])
+    def long_press(self, x: int, y: int, ms: int = 800) -> float:        return self.shell_batch([f"input swipe {int(x)} {int(y)} {int(x)} {int(y)} {int(ms)}"])
 
     def back(self) -> float:
         return self.shell_batch(["input keyevent 4"])
@@ -149,6 +148,14 @@ class Device:
 
     def home(self) -> float:
         return self.shell_batch(["input keyevent 3"])
+
+    def text(self, value: str) -> float:
+        """往当前有焦点的输入框里打字（房间号/搜索词）。只允许安全字符，避免 shell 注入。"""
+        import re
+
+        if not re.fullmatch(r"[0-9A-Za-z_.\- ]{1,64}", value):
+            raise ValueError("只允许字母数字和 _ . - 空格，别用它输密码")
+        return self.shell_batch(["input text " + value.replace(" ", "%s")])
 
     # ---------- 便捷 ----------
     def is_arknights(self) -> bool:
