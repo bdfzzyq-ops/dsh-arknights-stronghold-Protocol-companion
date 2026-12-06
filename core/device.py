@@ -14,6 +14,8 @@ import subprocess
 import time
 from pathlib import Path
 
+from . import touch
+
 import numpy as np
 
 CREATE_NO_WINDOW = 0x08000000
@@ -154,7 +156,8 @@ class Device:
         return self.shell_batch([f"input swipe {int(x1)} {int(y1)} {int(x2)} {int(y2)} {int(ms)}"])
 
     def long_press(self, x: int, y: int, ms: int = 800) -> float:
-        return self.shell_batch([f"input swipe {int(x)} {int(y)} {int(x)} {int(y)} {int(ms)}"])
+        """原地长按：委托 core/touch.py，用 motionevent 真按住（MuMu 上已验证）。"""
+        return touch.long_press_gesture(int(x), int(y), int(ms)).execute(self)
 
     def deploy(
         self,
@@ -190,6 +193,10 @@ class Device:
         time.sleep(gap_ms / 1000)
         self.drag(tx, ty, tx + dx, ty + dy, hold_ms=max(150, face_ms // 3), steps=6)
 
+    def gesture(self, g) -> float:
+        """执行 core/touch.py 造的任意手势脚本。"""
+        return g.execute(self)
+
     def drag(
         self,
         x1: int,
@@ -206,16 +213,15 @@ class Device:
         swipe 一按下就滑，落点会被当成划屏丢掉（实测第一次部署失败，干员留在整备区）。
         全序列拼成一条 shell，只跑一次 adb（省掉十几次进程启动）。
         """
-        x1, y1, x2, y2 = int(x1), int(y1), int(x2), int(y2)
-        cmds = [f"input motionevent DOWN {x1} {y1}", f"sleep {hold_ms / 1000:.3f}"]
-        for i in range(1, steps + 1):
-            k = i / steps
-            mx = round(x1 + (x2 - x1) * k)
-            my = round(y1 + (y2 - y1) * k)
-            cmds.append(f"input motionevent MOVE {mx} {my}")
-            cmds.append(f"sleep {step_ms / 1000:.3f}")
-        cmds.append(f"input motionevent UP {x2} {y2}")
-        return self.shell_batch(cmds)
+        return touch.drag_gesture(
+            int(x1),
+            int(y1),
+            int(x2),
+            int(y2),
+            hold_ms=hold_ms,
+            steps=steps,
+            step_ms=step_ms,
+        ).execute(self)
 
     def place_unit(
         self,

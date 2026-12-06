@@ -26,7 +26,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from core import grid, vision  # noqa: E402
+from core import actions, grid, touch, vision  # noqa: E402
 from core.device import Device  # noqa: E402
 
 try:
@@ -45,15 +45,8 @@ def out(obj, as_json: bool = True):
 
 
 def resolve(calib: dict, dotted: str):
-    """'screens.room.准备' -> [x, y]；找不到返回 None。"""
-    node = calib
-    for part in dotted.split("."):
-        if not isinstance(node, dict) or part not in node:
-            return None
-        node = node[part]
-    if isinstance(node, (list, tuple)) and len(node) == 2 and all(isinstance(v, (int, float)) for v in node):
-        return (int(node[0]), int(node[1]))
-    return None
+    """兼容旧调用：真正实现在 core/grid.py::resolve_xy。"""
+    return grid.resolve_xy(calib, dotted)
 
 
 def build_device(args) -> Device:
@@ -190,6 +183,7 @@ def cmd_act(args):
     """执行决策清单。清单由 AI 写，脚本只负责落地。"""
     calib = grid.load(args.calib or None)
     d = build_device(args)
+    ctx = actions.Ctx(dev=d, calib=calib)
     plan = json.loads(Path(args.plan).read_text(encoding="utf-8"))
     steps = plan.get("steps") or plan.get("decisions") or []
     log = []
@@ -198,20 +192,31 @@ def cmd_act(args):
         entry = {"i": i, "op": op, "dry": bool(args.dry)}
         try:
             if op == "tap":
-                xy = st.get("xy") or resolve(calib, st.get("target", ""))
+                target = st.get("xy") or st.get("target")
+                xy = ctx.xy(target) if target else None
                 if not xy:
                     raise ValueError(f"找不到坐标: {st.get('target')}")
                 entry["xy"] = xy
+                g = actions.build("click", ctx, target=xy)
+                entry["gesture"] = g.script()
                 if not args.dry:
-                    d.tap(*xy)
+                    d.gesture(g)
             elif op == "buy":
                 slots = (calib.get("shop") or {}).get("slots") or []
                 idx = int(st["slot"])
                 if idx >= len(slots):
                     raise ValueError(f"商店槽位 {idx} 未标定（已标 {len(slots)} 个）")
                 entry["xy"] = slots[idx]
+                confirm = st.get("confirm", False)
+                g = actions.build(
+                    "buy",
+                    ctx,
+                    slot=tuple(slots[idx]),
+                    confirm="screens.battle.确认购买" if confirm else None,
+                )
+                entry["gesture"] = g.script()
                 if not args.dry:
-                    d.tap(*slots[idx])
+                    d.gesture(g)
             elif op == "card":
                 cards = (calib.get("operator_bar") or {}).get("cards") or []
                 idx = int(st["card"])
@@ -221,21 +226,32 @@ def cmd_act(args):
                 if not args.dry:
                     d.tap(*cards[idx])
             elif op == "deploy":
-                cards = (calib.get("operator_bar") or {}).get("cards") or []
-                idx = int(st["card"])
-                if idx >= len(cards):
-                    raise ValueError(f"干员卡 {idx} 未标定")
-                cx, cy = cards[idx]
-                tx, ty = grid.tile_center(calib, st["tile"][0], st["tile"][1])
-                entry["from"], entry["to"] = [cx, cy], [tx, ty]
+                # 拿起→拖→松手→选朝向，全部交给 actions.place（一段手势，中途不能抬手指）
+                src = st.get("xy") or st.get("from")
+                if src is None:
+                    cards = (calib.get("operator_bar") or {}).get("cards") or []
+                    idx = int(st["card"])
+                    if idx >= len(cards):
+                        raise ValueError(f"干员卡 {idx} 未标定")
+                    src = tuple(cards[idx])
+                elif isinstance(src, (list, tuple)):
+                    src = tuple(src)
+                else:
+                    src = ctx.xy(src)
+                tile = st.get("tile")
+                tx, ty = ctx.tile(tile if not isinstance(tile, (list, tuple)) else tuple(tile))
+                entry["from"], entry["to"] = list(src), [tx, ty]
+                g = actions.build(
+                    "place",
+                    ctx,
+                    src=src,
+                    tile=(tx, ty),
+                    facing=st.get("facing"),
+                    hold_ms=int(st.get("hold_ms", 900)),
+                )
+                entry["gesture"] = g.script()
                 if not args.dry:
-                    d.swipe(cx, cy, tx, ty, st.get("ms", 400))
-                    time.sleep(0.35)
-                    facing = (calib.get("facing") or {}).get(st.get("facing", "right"))
-                    if not facing:
-                        raise ValueError("朝向箭头未标定")
-                    entry["facing_xy"] = facing
-                    d.tap(*facing)
+                    d.gesture(g)
             elif op == "skill":
                 tx, ty = grid.tile_center(calib, st["tile"][0], st["tile"][1])
                 btn = (calib.get("skill") or {}).get("button")
@@ -277,12 +293,45 @@ def cmd_act(args):
     out({"steps": log, "count": len(log), "failed": sum(1 for x in log if not x["ok"])})
 
 
+
+def cmd_actions(args):
+    """列出动作层目录（不含坐标，纯元数据）。"""
+    atoms = [n for n in dir(touch) if n.endswith("_gesture") and callable(getattr(touch, n))]
+    out({"actions": actions.catalog(), "atom_builders": atoms})
+
+
+def cmd_gesture(args):
+    """把一段 JSON 手势组装成 adb 脚本；--dry 只回显不发送。"""
+    from core import touch
+
+    spec = json.loads(Path(args.json).read_text(encoding="utf-8")) if Path(args.json).exists() else json.loads(args.json)
+    g = (
+        touch.Gesture.from_atoms(spec["atoms"])
+        if isinstance(spec, dict) and "atoms" in spec
+        else touch.Gesture.from_json(spec)
+    )
+    script = g.script()
+    result = {"script": script, "steps": len(script), "dry": bool(args.dry)}
+    if not args.dry:
+        d = build_device(args)
+        result["elapsed"] = d.gesture(g)
+    out(result)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="ark", description="明日方舟陪玩：手和眼")
     ap.add_argument("--serial", default=None, help="adb serial，默认自动挑第一个设备")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
     sub.add_parser("info").set_defaults(func=cmd_info)
+
+    pa = sub.add_parser("actions", help="列出动作层目录")
+    pa.set_defaults(func=cmd_actions)
+
+    pg = sub.add_parser("gesture", help="执行一段 JSON 手势（--dry 只回显脚本）")
+    pg.add_argument("json", help="JSON 文件路径或内联 JSON")
+    pg.add_argument("--dry", action="store_true")
+    pg.set_defaults(func=cmd_gesture)
 
     p = sub.add_parser("shot")
     p.add_argument("--out", default=None)

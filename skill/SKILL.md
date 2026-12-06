@@ -220,3 +220,14 @@ python core\cli.py calib --set screens.room.准备 "1500,980"
 - [ ] 战斗：买 → 放 → 朝向 → 技能 的最小闭环
 - [ ] 策略：自私 / 辅助 两套
 - [ ] 插件：设置页（账号、昵称、策略下拉、干员预览）
+
+## 动作层（先看这个）
+
+docs/ACTIONS.md 写了四层模型：**意图 → 动作(13个) → 手势 → 输入**。
+
+- 放置干员 = place（拿起 → 拖到格 → 松手 → 甩朝向），不是"拖一下"。
+- 购买 = uy（点一下），升级/刷新/准备就绪都是单点。
+- 底层只有 input motionevent DOWN/MOVE/UP，且 **DOWN 与 UP 必须在同一次 shell_batch**，否则按不住。
+- 想加新动作，只写 core/actions.py 里的一个 @action，别动 	ouch.py。
+
+自检命令：python core/cli.py actions（列动作与原子）、python core/cli.py gesture <json> --dry、python core/cli.py act <plan.json> --dry。

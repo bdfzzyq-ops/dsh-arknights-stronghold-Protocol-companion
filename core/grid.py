@@ -56,6 +56,22 @@ def tile_center(calib: dict, col: float, row: float) -> tuple[int, int]:
     return int(round(p[0])), int(round(p[1]))
 
 
+def resolve_xy(calib: dict, dotted: str):
+    """'screens.room.准备' -> (x, y)；找不到或不是点返回 None。"""
+    node = calib
+    for part in dotted.split("."):
+        if not isinstance(node, dict) or part not in node:
+            return None
+        node = node[part]
+    if (
+        isinstance(node, (list, tuple))
+        and len(node) == 2
+        and all(isinstance(v, (int, float)) for v in node)
+    ):
+        return int(node[0]), int(node[1])
+    return None
+
+
 def check(calib: dict) -> list[str]:
     """返回缺失字段清单，空列表表示可战斗。"""
     need = []
