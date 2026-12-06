@@ -138,7 +138,45 @@ class Device:
     def swipe(self, x1: int, y1: int, x2: int, y2: int, ms: int = 300) -> float:
         return self.shell_batch([f"input swipe {int(x1)} {int(y1)} {int(x2)} {int(y2)} {int(ms)}"])
 
-    def long_press(self, x: int, y: int, ms: int = 800) -> float:        return self.shell_batch([f"input swipe {int(x)} {int(y)} {int(x)} {int(y)} {int(ms)}"])
+    def long_press(self, x: int, y: int, ms: int = 800) -> float:
+        return self.shell_batch([f"input swipe {int(x)} {int(y)} {int(x)} {int(y)} {int(ms)}"])
+
+    def deploy(
+        self,
+        from_xy: tuple[int, int],
+        to_xy: tuple[int, int],
+        facing: str | tuple[int, int] = "right",
+        drag_ms: int = 700,
+        face_ms: int = 380,
+        gap_ms: int = 250,
+    ) -> float:
+        """部署一个干员（用户口述的真实手势，2026-12-06）：
+
+        1. 按住底部卡片（或场上已部署的干员）不放；
+        2. 拖到目标格，松手 —— 干员落到格子上，此时进入"选朝向"状态；
+        3. 再按住这个格子，朝要面对的方向拖出一段，松手 —— 朝向确定，部署完成。
+
+        所以一次部署 = 两次 swipe，中间必须有停顿（gap_ms），不能一次性从卡片直接甩到方向。
+        facing 可以是 'left'/'right'/'up'/'down'，也可以直接给 (dx, dy) 偏移量。
+        场上已部署的干员要挪位置/换朝向，用同一个函数：from_xy 换成它现在所在格。
+        """
+        fx, fy = from_xy
+        tx, ty = to_xy
+        if isinstance(facing, str):
+            dx, dy = {
+                "right": (90, 0),
+                "left": (-90, 0),
+                "up": (0, -90),
+                "down": (0, 90),
+            }[facing]
+        else:
+            dx, dy = facing
+        cmds = [
+            f"input swipe {int(fx)} {int(fy)} {int(tx)} {int(ty)} {int(drag_ms)}",
+            f"sleep {gap_ms / 1000:.3f}",
+            f"input swipe {int(tx)} {int(ty)} {int(tx + dx)} {int(ty + dy)} {int(face_ms)}",
+        ]
+        return self.shell_batch(cmds)
 
     def back(self) -> float:
         return self.shell_batch(["input keyevent 4"])
