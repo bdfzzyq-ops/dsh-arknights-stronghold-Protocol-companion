@@ -81,6 +81,120 @@
         960,
         682
       ]
+    },
+    "main": {
+      "settings": [
+        57,
+        42
+      ],
+      "notice": [
+        150,
+        45
+      ],
+      "mail": [
+        240,
+        45
+      ],
+      "daily": [
+        382,
+        45
+      ],
+      "activity": [
+        465,
+        45
+      ],
+      "newbie_guide": [
+        600,
+        42
+      ],
+      "sanity_box": [
+        1187,
+        300
+      ],
+      "terminal": [
+        1450,
+        280
+      ],
+      "event_banner": [
+        1750,
+        280
+      ],
+      "squad": [
+        1201,
+        531
+      ],
+      "operators": [
+        1597,
+        531
+      ],
+      "shop_center": [
+        1255,
+        710
+      ],
+      "recruit": [
+        1508,
+        667
+      ],
+      "recruit_public": [
+        1445,
+        725
+      ],
+      "headhunt": [
+        1705,
+        725
+      ],
+      "mission": [
+        1210,
+        907
+      ],
+      "base": [
+        1546,
+        940
+      ],
+      "depot": [
+        1750,
+        900
+      ],
+      "avatar": [
+        200,
+        428
+      ],
+      "view_profile": [
+        378,
+        562
+      ],
+      "change_char": [
+        465,
+        562
+      ],
+      "news": [
+        160,
+        888
+      ],
+      "newbie_pack": [
+        180,
+        975
+      ],
+      "friends": [
+        480,
+        830
+      ],
+      "archive": [
+        480,
+        905
+      ],
+      "sanity_plus": [
+        1103,
+        268
+      ],
+      "sanity_card": [
+        1180,
+        280
+      ],
+      "recruit_tab": [
+        1400,
+        660
+      ]
     }
   },
   "roster": {
