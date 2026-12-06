@@ -195,6 +195,36 @@
         1400,
         660
       ]
+    },
+    "friend": {
+      "menu_card": [
+        170,
+        175
+      ],
+      "menu_list": [
+        183,
+        342
+      ],
+      "menu_add": [
+        183,
+        468
+      ],
+      "menu_support": [
+        172,
+        605
+      ],
+      "search_field": [
+        833,
+        193
+      ],
+      "search_button": [
+        1750,
+        193
+      ],
+      "back": [
+        58,
+        55
+      ]
     }
   },
   "roster": {
