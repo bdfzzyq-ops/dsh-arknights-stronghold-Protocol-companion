@@ -1,6 +1,9 @@
 {
   "_readme": "坐标按 1920x1080 标定。null 表示还没测，先照 docs/CALIBRATION.md 标一遍再打。",
-  "resolution": [1920, 1080],
+  "resolution": [
+    1920,
+    1080
+  ],
   "dpi": 280,
   "calibrated_at": null,
   "field": {
@@ -60,6 +63,18 @@
       "暂停": null,
       "二倍速": null,
       "撤退确认": null
+    },
+    "title": {
+      "start": [
+        961,
+        1002
+      ]
+    },
+    "dialog": {
+      "confirm": [
+        961,
+        655
+      ]
     }
   },
   "roster": {
