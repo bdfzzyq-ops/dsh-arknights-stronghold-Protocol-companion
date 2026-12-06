@@ -230,6 +230,8 @@ class Device:
         facing_xy: tuple[int, int] | None = None,
         hold_ms: int = 1300,
         settle_ms: int = 900,
+        drag_ms: int = 1200,
+        face_ms: int = 600,
     ) -> None:
         """把整备区里的干员拖上战场（2026-12-06 实测通过的手势，别改顺序）：
 
@@ -243,12 +245,27 @@ class Device:
         """
         ux, uy = unit_xy
         tx, ty = tile_xy
-        self.drag(ux, uy, tx, ty, hold_ms=hold_ms, steps=14, step_ms=60)
+        self.drag_dd(ux, uy, tx, ty, ms=drag_ms)
         time.sleep(settle_ms / 1000)
         if facing_xy:
             fx, fy = facing_xy
-            self.drag(tx, ty, fx, fy, hold_ms=350, steps=6, step_ms=40)
+            self.drag_dd(tx, ty, fx, fy, ms=face_ms)
             time.sleep(settle_ms / 1000)
+
+    def drag_dd(self, x1: int, y1: int, x2: int, y2: int, ms: int = 1200) -> float:
+        """用 `input draganddrop` 做拖拽——2026-12-06 在 MuMu 上实测**唯一稳定可用**的拖拽通道。
+
+        为什么必须带时长（这是踩了很久的坑）：
+        - `input draganddrop x1 y1 x2 y2` 不带时长时默认 0ms，全部事件一瞬间发完，
+          游戏只会当成"点了一下"，整备区干员纹丝不动；
+        - 带上 1000~1500ms 后，走的是 InputManager 注入（和 MaaTouch 同一条路），
+          模拟器自己的输入管道吞不掉。实测两次部署成功（夏栎、摆渡人），含朝向设定。
+        - 对比：sendevent/evdev 手搓（`ik.py`、`touch.py`）、`input swipe`、
+          `input motionevent`、宿主 SendInput 在 MuMu 上都不可靠或完全无效。
+        """
+        t0 = time.time()
+        self.shell(f"input draganddrop {int(x1)} {int(y1)} {int(x2)} {int(y2)} {int(ms)}")
+        return time.time() - t0
 
     def back(self) -> float:
         return self.shell_batch(["input keyevent 4"])

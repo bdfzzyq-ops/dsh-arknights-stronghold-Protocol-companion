@@ -24,6 +24,43 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 LOG_PATH = ROOT / "logs" / "actions.jsonl"
 
+# ---------- 输入后端 ----------
+# MuMu/雷电上 input motionevent 的 DOWN..UP 串被游戏丢掉（只认 input tap），
+# 于是改成直接写 /dev/input/event*：内核层注入，游戏当真人手指处理。
+# 实测 MuMu12(Android15)：/dev/input/event4 = "Xiaomi Touchscreen"，
+# 轴是竖屏的（X 0..1080 / Y 0..1920），屏幕 1920x1080 需要转置：
+#   orient A: dev_x = screen_y, dev_y = screen_x
+# 协议照抄真实流：纯 type-B MT，绝不发 BTN_TOUCH（发了就退化成"鼠标点击"）。
+EVDEV = {"enabled": True, "device": "/dev/input/event4", "orient": "A"}
+_ORIENTS = {
+    "A": lambda x, y: (y, x),
+    "B": lambda x, y: (1080 - y, x),
+    "C": lambda x, y: (y, 1920 - x),
+    "D": lambda x, y: (1080 - y, 1920 - x),
+}
+
+
+def configure_evdev(device: str | None = None, enabled: bool | None = None,
+                    orient: str | None = None) -> dict:
+    """切换输入后端/设备（标定阶段用）。"""
+    if device:
+        EVDEV["device"] = device
+    if enabled is not None:
+        EVDEV["enabled"] = bool(enabled)
+    if orient:
+        if orient not in _ORIENTS:
+            raise ValueError(f"orient 只能是 {sorted(_ORIENTS)}")
+        EVDEV["orient"] = orient
+    return dict(EVDEV)
+
+
+def _ev(kind: int, code: int, value: int) -> str:
+    return f"sendevent {EVDEV['device']} {kind} {code} {value}"
+
+
+def _dev_xy(x: int, y: int) -> tuple[int, int]:
+    return _ORIENTS[EVDEV["orient"]](int(x), int(y))
+
 
 @dataclass
 class Gesture:
@@ -35,7 +72,12 @@ class Gesture:
 
     # ---------- 四个原子 ----------
     def touch_down(self, x: int, y: int) -> "Gesture":
-        self.ops.append(f"input motionevent DOWN {int(x)} {int(y)}")
+        if EVDEV["enabled"]:
+            dx, dy = _dev_xy(x, y)
+            self.ops += [_ev(3, 47, 1), _ev(3, 57, 1), _ev(3, 53, dx), _ev(3, 54, dy),
+                         _ev(0, 0, 0)]
+        else:
+            self.ops.append(f"input motionevent DOWN {int(x)} {int(y)}")
         return self
 
     def hold(self, ms: int) -> "Gesture":
@@ -43,11 +85,21 @@ class Gesture:
         return self
 
     def move(self, x: int, y: int) -> "Gesture":
-        self.ops.append(f"input motionevent MOVE {int(x)} {int(y)}")
+        if EVDEV["enabled"]:
+            dx, dy = _dev_xy(x, y)
+            # 真实流是"单轴一条 + SYN"，这里照抄：X 一条 SYN、Y 一条 SYN
+            self.ops += [_ev(3, 53, dx), _ev(0, 0, 0), _ev(3, 54, dy), _ev(0, 0, 0)]
+        else:
+            self.ops.append(f"input motionevent MOVE {int(x)} {int(y)}")
         return self
 
     def touch_up(self, x: int, y: int) -> "Gesture":
-        self.ops.append(f"input motionevent UP {int(x)} {int(y)}")
+        if EVDEV["enabled"]:
+            dx, dy = _dev_xy(x, y)
+            self.ops += [_ev(3, 53, dx), _ev(3, 54, dy), _ev(0, 0, 0),
+                         _ev(3, 57, -1), _ev(0, 0, 0)]
+        else:
+            self.ops.append(f"input motionevent UP {int(x)} {int(y)}")
         return self
 
     # ---------- 组合 ----------
@@ -134,27 +186,48 @@ class Gesture:
            {"k":"move_to","x1":960,"y1":540,"x":760,"y":420,"steps":6},
            {"k":"up","x":760,"y":420}]
         支持的 k：down/up/move/move_to/glide/hold/tap/click/wait
+
+        「当前手指位置」会被记住：move_to / glide / up 只给终点就行，
+        少了 x1,y1 就从上一步落点接着走——链式写法才不用重复写起点。
         """
         g = cls()
+        cur: tuple[int, int] | None = None
         for a in atoms:
             k = str(a.get("k") or a.get("kind") or "").lower()
             if k in ("down", "touch_down"):
-                g.touch_down(a["x"], a["y"])
+                cur = (int(a["x"]), int(a["y"]))
+                g.touch_down(*cur)
             elif k in ("up", "touch_up"):
-                g.touch_up(a["x"], a["y"])
+                end = (int(a["x"]), int(a["y"])) if "x" in a and "y" in a else cur
+                if end is None:
+                    raise ValueError("up 之前既没给坐标，也没有已知的手指位置")
+                g.touch_up(*end)
+                cur = end
             elif k == "move":
-                g.move(a["x"], a["y"])
+                cur = (int(a["x"]), int(a["y"]))
+                g.move(*cur)
             elif k in ("move_to", "drag"):
-                g.move_to(a["x1"], a["y1"], a["x"], a["y"], a.get("steps", 12), a.get("step_ms", 35))
+                src = (int(a["x1"]), int(a["y1"])) if "x1" in a and "y1" in a else cur
+                if src is None:
+                    raise ValueError("move_to 缺起点，且没有已知的手指位置")
+                dst = (int(a["x"]), int(a["y"]))
+                g.move_to(*src, *dst, a.get("steps", 12), a.get("step_ms", 35))
+                cur = dst
             elif k == "glide":
-                g.glide(a["x1"], a["y1"], a["x"], a["y"], a.get("duration_ms", 400), a.get("step_ms", 40))
+                src = (int(a["x1"]), int(a["y1"])) if "x1" in a and "y1" in a else cur
+                if src is None:
+                    raise ValueError("glide 缺起点，且没有已知的手指位置")
+                dst = (int(a["x"]), int(a["y"]))
+                g.glide(*src, *dst, a.get("duration_ms", 400), a.get("step_ms", 40))
+                cur = dst
             elif k in ("hold", "sleep", "wait"):
                 g.hold(a.get("ms", a.get("value", 100)))
             elif k in ("tap", "click"):
+                cur = (int(a["x"]), int(a["y"]))
                 if a.get("hold_ms", 80) <= 150:
-                    g.tap_input(a["x"], a["y"])
+                    g.tap_input(*cur)
                 else:
-                    g.tap(a["x"], a["y"], a["hold_ms"])
+                    g.tap(*cur, a["hold_ms"])
             else:
                 raise ValueError(f"未知原子: {k}")
         return g
