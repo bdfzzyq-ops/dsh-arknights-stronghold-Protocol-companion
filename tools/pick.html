@@ -1,0 +1,139 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>坐标拾取器 · arknights-pilot</title>
+<style>
+  :root { --bg:#12141a; --panel:#1b1e26; --line:#2c313d; --fg:#e6e8ee; --dim:#8b93a7; --acc:#5cc8ff; --ok:#5cd6a4; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.5 "Segoe UI","Microsoft YaHei",sans-serif; background:var(--bg); color:var(--fg); display:flex; height:100vh; }
+  #stage { flex:1; display:flex; align-items:center; justify-content:center; overflow:auto; padding:16px; }
+  canvas { max-width:100%; max-height:100%; cursor:crosshair; border-radius:6px; box-shadow:0 8px 30px #0008; }
+  #drop { color:var(--dim); text-align:center; line-height:2; }
+  aside { width:340px; background:var(--panel); border-left:1px solid var(--line); padding:14px; display:flex; flex-direction:column; gap:10px; }
+  h1 { font-size:15px; margin:0 0 4px; }
+  .hint { color:var(--dim); font-size:12px; }
+  input, button, select { font:inherit; background:#22262f; color:var(--fg); border:1px solid var(--line); border-radius:6px; padding:6px 8px; width:100%; }
+  button { cursor:pointer; } button:hover { border-color:var(--acc); }
+  button.primary { background:var(--acc); color:#08131c; border-color:var(--acc); font-weight:600; }
+  #list { flex:1; overflow:auto; border:1px solid var(--line); border-radius:6px; padding:6px; font-family:ui-monospace,Consolas,monospace; font-size:12px; }
+  .pt { display:flex; justify-content:space-between; padding:3px 4px; border-bottom:1px dashed #262b35; }
+  .pt b { color:var(--acc); font-weight:600; }
+  .pt button { width:auto; padding:0 6px; font-size:11px; }
+  #status { color:var(--ok); font-size:12px; min-height:18px; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="drop">把截图拖进来<br><span class="hint">或点右边「选择截图」</span></div>
+</div>
+<aside>
+  <div>
+    <h1>坐标拾取器</h1>
+    <div class="hint">点图上任意位置 → 得到 1920x1080 原图坐标。坐标可直接喂给 <code>cli.py calib --set</code>。</div>
+  </div>
+  <input type="file" id="file" accept="image/*">
+  <select id="preset">
+    <option value="field.corners.left">field.corners.left（战场最左格中心）</option>
+    <option value="field.corners.top">field.corners.top（最上格中心）</option>
+    <option value="field.corners.right">field.corners.right（最右格中心）</option>
+    <option value="field.corners.bottom">field.corners.bottom（最下格中心）</option>
+    <option value="shop.slots[0]">shop.slots[第1格]</option>
+    <option value="operator_bar.cards[0]">operator_bar.cards[第1张]</option>
+    <option value="facing.right">facing.right（朝右箭头）</option>
+    <option value="facing.up">facing.up</option>
+    <option value="facing.down">facing.down</option>
+    <option value="facing.left">facing.left</option>
+    <option value="skill.button">skill.button（技能键）</option>
+    <option value="screens.room.准备">screens.room.准备（准备按钮）</option>
+    <option value="screens.room.房间号">screens.room.房间号（输入框）</option>
+  </select>
+  <button class="primary" id="copyAll">复制全部 calib 命令</button>
+  <div id="status"></div>
+  <div id="list"><div class="hint" style="padding:6px">还没有记录。</div></div>
+  <div class="hint">提示：先在模拟器里截图（<code>python core\cli.py shot --out shots\x.png</code>），再拖进来点。</div>
+</aside>
+<script>
+const stage = document.getElementById('stage');
+const fileIn = document.getElementById('file');
+const preset = document.getElementById('preset');
+const list = document.getElementById('list');
+const statusEl = document.getElementById('status');
+let cv = null, img = null, points = [], scale = 1, ox = 0, oy = 0;
+
+function draw() {
+  if (!img) return;
+  cv = cv || (() => { const c = document.createElement('canvas'); stage.innerHTML=''; stage.appendChild(c); c.addEventListener('click', onClick); return c; })();
+  cv.width = img.naturalWidth; cv.height = img.naturalHeight;
+  const ctx = cv.getContext('2d');
+  ctx.drawImage(img, 0, 0);
+  ctx.font = 'bold 20px sans-serif';
+  points.forEach((p, i) => {
+    const x = p.x, y = p.y;
+    ctx.strokeStyle = '#5cc8ff'; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.moveTo(x - 14, y); ctx.lineTo(x + 14, y); ctx.moveTo(x, y - 14); ctx.lineTo(x, y + 14); ctx.stroke();
+    ctx.fillStyle = '#08131c'; ctx.fillRect(x + 16, y - 26, ctx.measureText('# ' + (i + 1)).width + 10, 24);
+    ctx.fillStyle = '#5cc8ff'; ctx.fillText('#' + (i + 1), x + 21, y - 8);
+  });
+  const fit = Math.min(stage.clientWidth / cv.width, stage.clientHeight / cv.height, 1);
+  cv.style.width = (cv.width * fit) + 'px';
+  cv.style.height = (cv.height * fit) + 'px';
+}
+
+function onClick(e) {
+  const r = cv.getBoundingClientRect();
+  const x = Math.round((e.clientX - r.left) * (cv.width / r.width));
+  const y = Math.round((e.clientY - r.top) * (cv.height / r.height));
+  const field = preset.value.replace(/\[\d+\]$/, '');
+  const idx = (preset.value.match(/\[(\d+)\]$/) || [])[1];
+  const key = idx !== undefined ? `${field}[${idx}]` : field;
+  points.push({ field: key, x, y, raw: preset.value });
+  render();
+}
+
+function render() {
+  statusEl.textContent = points.length ? `已记录 ${points.length} 个点` : '';
+  if (!points.length) { list.innerHTML = '<div class="hint" style="padding:6px">还没有记录。</div>'; return; }
+  list.innerHTML = points.map((p, i) =>
+    `<div class="pt"><span>${i + 1}. ${p.field} = <b>${p.x},${p.y}</b></span>` +
+    `<button data-del="${i}">删</button></div>`).join('');
+  list.querySelectorAll('[data-del]').forEach(b => b.onclick = () => { points.splice(+b.dataset.del, 1); render(); draw(); });
+  draw();
+}
+
+function commands() {
+  const lines = [];
+  const groups = {};
+  points.forEach(p => {
+    if (p.field === 'shop.slots' || p.field === 'operator_bar.cards') {
+      (groups[p.field] = groups[p.field] || []).push(`${p.x},${p.y}`);
+    } else {
+      lines.push(`python core\\cli.py calib --set ${p.field} "${p.x},${p.y}"`);
+    }
+  });
+  for (const [k, arr] of Object.entries(groups)) {
+    lines.push(`# ${k} 需要整组写入，手工填进 core/calib.json: ${JSON.stringify(arr.map(s => s.split(',').map(Number)))}`);
+  }
+  return lines.join('\n');
+}
+
+document.getElementById('copyAll').onclick = async () => {
+  if (!points.length) return;
+  const text = commands();
+  try { await navigator.clipboard.writeText(text); statusEl.textContent = '已复制到剪贴板 ✓'; }
+  catch { statusEl.textContent = '剪贴板不可用，命令见控制台'; console.log(text); }
+};
+
+fileIn.onchange = e => load(e.target.files[0]);
+stage.addEventListener('dragover', e => { e.preventDefault(); });
+stage.addEventListener('drop', e => { e.preventDefault(); load(e.dataTransfer.files[0]); });
+function load(f) {
+  if (!f) return;
+  const url = URL.createObjectURL(f);
+  img = new Image();
+  img.onload = () => { cv = null; points = []; render(); draw(); };
+  img.src = url;
+}
+</script>
+</body>
+</html>

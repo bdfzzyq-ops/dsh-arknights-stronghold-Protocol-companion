@@ -1,0 +1,16 @@
+# 依赖与产物
+__pycache__/
+*.pyc
+.venv/
+node_modules/
+dist/
+
+# 运行时产物
+shots/
+logs/
+*.log
+
+# 本地隐私（不要提交）
+.env
+core/calib.local.json
+core/roster.local.json

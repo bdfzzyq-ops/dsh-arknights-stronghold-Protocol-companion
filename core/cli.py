@@ -1,0 +1,323 @@
+#!/usr/bin/env python
+"""arknights-pilot 命令行：AI 的所有动作都从这里进出。
+
+用法（全部在仓库根目录跑）：
+  python core/cli.py info
+  python core/cli.py shot --out shots/now.png
+  python core/cli.py tap 960 540
+  python core/cli.py swipe 500 900 800 400 --ms 400
+  python core/cli.py match --template assets/templates/ready.png
+  python core/cli.py tile 3 2
+  python core/cli.py act plan.json --dry
+  python core/cli.py act plan.json
+
+设计前提：AI 只负责「选择」（买谁、放哪、朝哪个方向），像素坐标由 calib.json 与 grid.py 决定，
+所以同一套决策在任何一次运行里都落在同一个像素上。
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from core import grid, vision  # noqa: E402
+from core.device import Device  # noqa: E402
+
+try:
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+except Exception:
+    pass
+
+
+def out(obj, as_json: bool = True):
+    if as_json:
+        print(json.dumps(obj, ensure_ascii=False))
+    else:
+        for k, v in obj.items():
+            print(f"{k}: {v}")
+
+
+def resolve(calib: dict, dotted: str):
+    """'screens.room.准备' -> [x, y]；找不到返回 None。"""
+    node = calib
+    for part in dotted.split("."):
+        if not isinstance(node, dict) or part not in node:
+            return None
+        node = node[part]
+    if isinstance(node, (list, tuple)) and len(node) == 2 and all(isinstance(v, (int, float)) for v in node):
+        return (int(node[0]), int(node[1]))
+    return None
+
+
+def build_device(args) -> Device:
+    return Device(serial=getattr(args, "serial", None))
+
+
+# --------------------------- 子命令 ---------------------------
+
+def cmd_info(args):
+    d = build_device(args)
+    w, h = d.size()
+    out(
+        {
+            "adb": d.adb,
+            "serial": d.serial,
+            "resolution": [w, h],
+            "arknights_installed": d.is_arknights(),
+            "foreground": d.foreground()[:200],
+            "calib_ready": grid.check(grid.load()) == [],
+            "calib_missing": grid.check(grid.load()),
+        }
+    )
+
+
+def cmd_shot(args):
+    d = build_device(args)
+    rgb, meta = d.capture_rgb()
+    if args.crop:
+        x, y, w, h = [int(v) for v in args.crop.split(",")]
+        rgb = rgb[y : y + h, x : x + w]
+    if args.scale and args.scale != 1.0:
+        from PIL import Image
+
+        rgb = vision.np.array(
+            Image.fromarray(rgb).resize(
+                (int(rgb.shape[1] * args.scale), int(rgb.shape[0] * args.scale))
+            )
+        )
+    dest = Path(args.out) if args.out else ROOT / "shots" / time.strftime("shot-%H%M%S.png")
+    vision.save_rgb(rgb, dest)
+    out({"path": str(dest), "shape": list(rgb.shape), "capture_ms": meta["ms"]})
+
+
+def cmd_tap(args):
+    d = build_device(args)
+    ms = d.tap(args.x, args.y)
+    out({"tapped": [args.x, args.y], "ms": round(ms, 1)})
+
+
+def cmd_tapmany(args):
+    d = build_device(args)
+    pts = []
+    for chunk in args.points.split(";"):
+        chunk = chunk.strip()
+        if not chunk:
+            continue
+        x, y = chunk.split(",")
+        pts.append((int(x), int(y)))
+    ms = d.tap_many(pts, gap_ms=args.gap)
+    out({"tapped": pts, "ms": round(ms, 1)})
+
+
+def cmd_swipe(args):
+    d = build_device(args)
+    ms = d.swipe(args.x1, args.y1, args.x2, args.y2, args.ms)
+    out({"swipe": [args.x1, args.y1, args.x2, args.y2], "duration": args.ms, "ms": round(ms, 1)})
+
+
+def cmd_back(args):
+    out({"back_ms": round(build_device(args).back(), 1)})
+
+
+def cmd_key(args):
+    out({"key_ms": round(build_device(args).key(args.code), 1)})
+
+
+def cmd_match(args):
+    d = build_device(args)
+    screen, meta = d.capture_rgb()
+    tpl = vision.load_rgb(args.template)
+    hits = vision.match(screen, tpl, args.threshold)
+    result = {"template": args.template, "hits": [vision.center(h) + (round(h["score"], 3),) for h in hits]}
+    if args.out:
+        vision.save_rgb(vision.annotate(screen, hits, [Path(args.template).stem] * len(hits)), args.out)
+        result["annotated"] = args.out
+    out(result)
+
+
+def cmd_tile(args):
+    calib = grid.load()
+    missing = [m for m in ("field.corners.left", "field.corners.top", "field.corners.right", "field.corners.bottom") if not resolve(calib, m)]
+    if missing:
+        out({"error": "还没标定菱形战场四角", "missing": missing, "how": "见 docs/CALIBRATION.md"})
+        return
+    x, y = grid.tile_center(calib, args.col, args.row)
+    out({"tile": [args.col, args.row], "xy": [x, y]})
+
+
+def cmd_calib(args):
+    calib = grid.load(args.file)
+    if args.set:
+        dotted, value = args.set
+        node = calib
+        parts = dotted.split(".")
+        for p in parts[:-1]:
+            node = node.setdefault(p, {})
+        if value.lower() == "null":
+            node[parts[-1]] = None
+        elif "," in value:
+            node[parts[-1]] = [int(v) for v in value.split(",")]
+        else:
+            node[parts[-1]] = value if not value.isdigit() else int(value)
+        p = grid.save(calib, args.file)
+        out({"saved": str(p), "set": dotted, "value": node[parts[-1]]})
+    else:
+        out({"calib": calib, "missing": grid.check(calib)}, as_json=True)
+
+
+def cmd_act(args):
+    """执行决策清单。清单由 AI 写，脚本只负责落地。"""
+    calib = grid.load(args.calib or None)
+    d = build_device(args)
+    plan = json.loads(Path(args.plan).read_text(encoding="utf-8"))
+    steps = plan.get("steps") or plan.get("decisions") or []
+    log = []
+    for i, st in enumerate(steps):
+        op = st.get("op")
+        entry = {"i": i, "op": op, "dry": bool(args.dry)}
+        try:
+            if op == "tap":
+                xy = st.get("xy") or resolve(calib, st.get("target", ""))
+                if not xy:
+                    raise ValueError(f"找不到坐标: {st.get('target')}")
+                entry["xy"] = xy
+                if not args.dry:
+                    d.tap(*xy)
+            elif op == "buy":
+                slots = (calib.get("shop") or {}).get("slots") or []
+                idx = int(st["slot"])
+                if idx >= len(slots):
+                    raise ValueError(f"商店槽位 {idx} 未标定（已标 {len(slots)} 个）")
+                entry["xy"] = slots[idx]
+                if not args.dry:
+                    d.tap(*slots[idx])
+            elif op == "card":
+                cards = (calib.get("operator_bar") or {}).get("cards") or []
+                idx = int(st["card"])
+                if idx >= len(cards):
+                    raise ValueError(f"干员卡 {idx} 未标定（已标 {len(cards)} 张）")
+                entry["xy"] = cards[idx]
+                if not args.dry:
+                    d.tap(*cards[idx])
+            elif op == "deploy":
+                cards = (calib.get("operator_bar") or {}).get("cards") or []
+                idx = int(st["card"])
+                if idx >= len(cards):
+                    raise ValueError(f"干员卡 {idx} 未标定")
+                cx, cy = cards[idx]
+                tx, ty = grid.tile_center(calib, st["tile"][0], st["tile"][1])
+                entry["from"], entry["to"] = [cx, cy], [tx, ty]
+                if not args.dry:
+                    d.swipe(cx, cy, tx, ty, st.get("ms", 400))
+                    time.sleep(0.35)
+                    facing = (calib.get("facing") or {}).get(st.get("facing", "right"))
+                    if not facing:
+                        raise ValueError("朝向箭头未标定")
+                    entry["facing_xy"] = facing
+                    d.tap(*facing)
+            elif op == "skill":
+                tx, ty = grid.tile_center(calib, st["tile"][0], st["tile"][1])
+                btn = (calib.get("skill") or {}).get("button")
+                if not btn:
+                    raise ValueError("技能按钮未标定")
+                entry["xy"] = [tx, ty]
+                if not args.dry:
+                    d.tap(tx, ty)
+                    time.sleep(0.25)
+                    d.tap(*btn)
+            elif op == "wait":
+                entry["seconds"] = st.get("seconds", 1)
+                if not args.dry:
+                    time.sleep(float(st.get("seconds", 1)))
+            elif op == "shot":
+                p = ROOT / "shots" / st.get("name", time.strftime("act-%H%M%S.png"))
+                if not args.dry:
+                    d.capture_png(p)
+                entry["path"] = str(p)
+            else:
+                raise ValueError(f"未知 op: {op}")
+            entry["ok"] = True
+        except Exception as e:  # 单步失败不炸整局，交回给 AI 决定
+            entry["ok"] = False
+            entry["error"] = str(e)
+            log.append(entry)
+            if args.stop_on_error:
+                break
+            continue
+        log.append(entry)
+    out({"steps": log, "count": len(log), "failed": sum(1 for x in log if not x["ok"])})
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="ark", description="明日方舟陪玩：手和眼")
+    ap.add_argument("--serial", default=None, help="adb serial，默认自动挑第一个设备")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    sub.add_parser("info").set_defaults(func=cmd_info)
+
+    p = sub.add_parser("shot")
+    p.add_argument("--out", default=None)
+    p.add_argument("--crop", default=None, help="x,y,w,h")
+    p.add_argument("--scale", type=float, default=1.0)
+    p.set_defaults(func=cmd_shot)
+
+    p = sub.add_parser("tap")
+    p.add_argument("x", type=int)
+    p.add_argument("y", type=int)
+    p.set_defaults(func=cmd_tap)
+
+    p = sub.add_parser("tapmany")
+    p.add_argument("points", help='"100,200;300,400"')
+    p.add_argument("--gap", type=int, default=120)
+    p.set_defaults(func=cmd_tapmany)
+
+    p = sub.add_parser("swipe")
+    p.add_argument("x1", type=int)
+    p.add_argument("y1", type=int)
+    p.add_argument("x2", type=int)
+    p.add_argument("y2", type=int)
+    p.add_argument("--ms", type=int, default=300)
+    p.set_defaults(func=cmd_swipe)
+
+    sub.add_parser("back").set_defaults(func=cmd_back)
+
+    p = sub.add_parser("key")
+    p.add_argument("code")
+    p.set_defaults(func=cmd_key)
+
+    p = sub.add_parser("match")
+    p.add_argument("--template", required=True)
+    p.add_argument("--threshold", type=float, default=0.85)
+    p.add_argument("--out", default=None)
+    p.set_defaults(func=cmd_match)
+
+    p = sub.add_parser("tile")
+    p.add_argument("col", type=float)
+    p.add_argument("row", type=float)
+    p.set_defaults(func=cmd_tile)
+
+    p = sub.add_parser("calib")
+    p.add_argument("--file", default=None)
+    p.add_argument("--set", nargs=2, metavar=("PATH", "VALUE"), default=None)
+    p.set_defaults(func=cmd_calib)
+
+    p = sub.add_parser("act")
+    p.add_argument("plan")
+    p.add_argument("--calib", default=None)
+    p.add_argument("--dry", action="store_true")
+    p.add_argument("--stop-on-error", action="store_true")
+    p.set_defaults(func=cmd_act)
+
+    args = ap.parse_args(argv)
+    args.func(args)
+
+
+if __name__ == "__main__":
+    main()

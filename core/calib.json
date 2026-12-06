@@ -1,0 +1,69 @@
+{
+  "_readme": "坐标按 1920x1080 标定。null 表示还没测，先照 docs/CALIBRATION.md 标一遍再打。",
+  "resolution": [1920, 1080],
+  "dpi": 280,
+  "calibrated_at": null,
+  "field": {
+    "_note": "四角是菱形战场的四个顶点（最左/最上/最右/最下格子的中心），cols/rows 是格子数",
+    "corners": {
+      "left": null,
+      "top": null,
+      "right": null,
+      "bottom": null
+    },
+    "cols": null,
+    "rows": null,
+    "verify": {
+      "_note": "标完随手验证的两个格子：[格子坐标, 实测像素坐标]",
+      "a": null,
+      "b": null
+    }
+  },
+  "shop": {
+    "_note": "商店槽位中心，按从左到右、从上到下排",
+    "slots": [],
+    "refresh": null
+  },
+  "operator_bar": {
+    "_note": "底部干员卡片的中心点，从左到右",
+    "cards": []
+  },
+  "facing": {
+    "_note": "放完干员后的四个朝向箭头",
+    "up": null,
+    "down": null,
+    "left": null,
+    "right": null
+  },
+  "skill": {
+    "_note": "选中场上干员后技能按钮的位置（没选中时不存在）",
+    "button": null
+  },
+  "screens": {
+    "_note": "各界面上的固定按钮，键名给决策清单引用",
+    "home": {
+      "作战": null,
+      "终端": null,
+      "干员": null
+    },
+    "coop_entry": {
+      "卫戍协议": null
+    },
+    "room": {
+      "输入房间号": null,
+      "加入": null,
+      "准备": null,
+      "开始": null
+    },
+    "battle": {
+      "开始行动": null,
+      "暂停": null,
+      "二倍速": null,
+      "撤退确认": null
+    }
+  },
+  "roster": {
+    "_note": "账号里有哪些干员、谁是精英/满级，决策层据此挑人；由 tools/scan_roster.py 或人工登记",
+    "operators": []
+  }
+}

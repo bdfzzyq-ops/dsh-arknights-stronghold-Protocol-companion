@@ -1,0 +1,14 @@
+{
+  "_comment": "样例决策清单：先 --dry 预演，再真跑。坐标依赖 calib.json，没标定时会报错而不是乱点。",
+  "steps": [
+    { "op": "shot", "name": "step-1.png" },
+    { "op": "tap", "target": "screens.room.准备" },
+    { "op": "wait", "seconds": 2 },
+    { "op": "buy", "slot": 0 },
+    { "op": "card", "card": 1 },
+    { "op": "deploy", "card": 1, "tile": [4, 2], "facing": "right" },
+    { "op": "wait", "seconds": 1.5 },
+    { "op": "skill", "tile": [4, 2] },
+    { "op": "shot", "name": "step-2.png" }
+  ]
+}
