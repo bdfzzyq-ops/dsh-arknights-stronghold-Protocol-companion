@@ -171,12 +171,63 @@ class Device:
             }[facing]
         else:
             dx, dy = facing
-        cmds = [
-            f"input swipe {int(fx)} {int(fy)} {int(tx)} {int(ty)} {int(drag_ms)}",
-            f"sleep {gap_ms / 1000:.3f}",
-            f"input swipe {int(tx)} {int(ty)} {int(tx + dx)} {int(ty + dy)} {int(face_ms)}",
-        ]
+        self.drag(fx, fy, tx, ty, hold_ms=max(200, drag_ms // 3), steps=12)
+        time.sleep(gap_ms / 1000)
+        self.drag(tx, ty, tx + dx, ty + dy, hold_ms=max(150, face_ms // 3), steps=6)
+
+    def drag(
+        self,
+        x1: int,
+        y1: int,
+        x2: int,
+        y2: int,
+        hold_ms: int = 250,
+        steps: int = 12,
+        step_ms: int = 35,
+    ) -> float:
+        """真正的拖拽：按住(hold_ms) → 分步 MOVE → 抬起。
+
+        为什么不用 `input swipe`：明日方舟的布阵只认"按住一会儿再拖"的手势，
+        swipe 一按下就滑，落点会被当成划屏丢掉（实测第一次部署失败，干员留在整备区）。
+        全序列拼成一条 shell，只跑一次 adb（省掉十几次进程启动）。
+        """
+        x1, y1, x2, y2 = int(x1), int(y1), int(x2), int(y2)
+        cmds = [f"input motionevent DOWN {x1} {y1}", f"sleep {hold_ms / 1000:.3f}"]
+        for i in range(1, steps + 1):
+            k = i / steps
+            mx = round(x1 + (x2 - x1) * k)
+            my = round(y1 + (y2 - y1) * k)
+            cmds.append(f"input motionevent MOVE {mx} {my}")
+            cmds.append(f"sleep {step_ms / 1000:.3f}")
+        cmds.append(f"input motionevent UP {x2} {y2}")
         return self.shell_batch(cmds)
+
+    def place_unit(
+        self,
+        unit_xy: tuple[int, int],
+        tile_xy: tuple[int, int],
+        facing_xy: tuple[int, int] | None = None,
+        hold_ms: int = 1300,
+        settle_ms: int = 900,
+    ) -> None:
+        """把整备区里的干员拖上战场（2026-12-06 实测通过的手势，别改顺序）：
+
+        1. 在整备区的干员身上 **按住不放 ~1.3s** —— 游戏进入拖拽视图：
+           地图会**放大**、左侧弹出干员面板、右下出现"拖拽至此售出"。
+           因为放大，这一刻之后的坐标和放大前不是同一套，必须重新看屏幕取点。
+        2. 按住不放、一路 MOVE 到目标格（会有绿色高亮表示可放），UP 松手。
+        3. 松手后出现朝向菱形：再从**格子中心**按住，朝要面对的方向拖一小段、松手。
+
+        facing_xy 就是第 3 步拖到的屏幕位置（放大后的坐标）。
+        """
+        ux, uy = unit_xy
+        tx, ty = tile_xy
+        self.drag(ux, uy, tx, ty, hold_ms=hold_ms, steps=14, step_ms=60)
+        time.sleep(settle_ms / 1000)
+        if facing_xy:
+            fx, fy = facing_xy
+            self.drag(tx, ty, fx, fy, hold_ms=350, steps=6, step_ms=40)
+            time.sleep(settle_ms / 1000)
 
     def back(self) -> float:
         return self.shell_batch(["input keyevent 4"])
