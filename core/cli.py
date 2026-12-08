@@ -86,7 +86,10 @@ def cmd_shot(args):
             )
         )
     dest = Path(args.out) if args.out else ROOT / "shots" / time.strftime("shot-%H%M%S.png")
-    vision.save_rgb(rgb, dest)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    from PIL import Image
+
+    Image.fromarray(rgb).save(dest)
     out({"path": str(dest), "shape": list(rgb.shape), "capture_ms": meta["ms"]})
 
 
@@ -126,7 +129,10 @@ def cmd_state(args):
     from core import screens
 
     d = build_device(args)
-    out(screens.detect(d, threshold=args.threshold, tpl_dir=args.tpl_dir))
+    rgb, _ = d.capture_rgb()
+    st, sc, xy, detail = screens.detect(rgb)
+    top = dict(sorted(detail.items(), key=lambda kv: -kv[1])[:6])
+    out({"state": st.value, "score": round(sc, 3), "xy": list(xy), "top": top})
 
 
 def cmd_back(args):
@@ -318,6 +324,30 @@ def cmd_gesture(args):
     out(result)
 
 
+def cmd_deploy(args):
+    """放置干员：关商店 → settle → 自动/指定整备位 → 两段拖拽 → 量落点误差。"""
+    from core.battle import place
+
+    d = build_device(args)
+    slot = args.slot if str(args.slot) == "auto" else int(args.slot)
+    r = place(d, args.k, args.j, layer=args.layer, slot=slot, facing=args.facing)
+    out(
+        {
+            "k": args.k,
+            "j": args.j,
+            "layer": args.layer,
+            "slot": r["slot"],
+            "facing": args.facing,
+            "start": r["start"],
+            "target": r["target"],
+            "offset": r["offset"],
+            "landing": r["landing"],
+            "placed": r["placed"],
+            "on_tile": r["on_tile"],
+        }
+    )
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="ark", description="明日方舟陪玩：手和眼")
     ap.add_argument("--serial", default=None, help="adb serial，默认自动挑第一个设备")
@@ -362,8 +392,6 @@ def main(argv=None):
     p.set_defaults(func=cmd_type)
 
     p = sub.add_parser("state")
-    p.add_argument("--threshold", type=float, default=0.85)
-    p.add_argument("--tpl-dir", default=None)
     p.set_defaults(func=cmd_state)
 
     sub.add_parser("back").set_defaults(func=cmd_back)
@@ -395,9 +423,18 @@ def main(argv=None):
     p.add_argument("--stop-on-error", action="store_true")
     p.set_defaults(func=cmd_act)
 
+    pd = sub.add_parser("deploy", help="放置干员：--k --j [--slot auto|K] [--layer] [--facing]")
+    pd.add_argument("--k", type=int, required=True)
+    pd.add_argument("--j", type=int, required=True)
+    pd.add_argument("--slot", default="auto", help="整备区第几列（auto=自动挑有干员的）")
+    pd.add_argument("--layer", default="ground", choices=["ground", "high"])
+    pd.add_argument("--facing", default="right", choices=["right", "left", "up", "down"])
+    pd.set_defaults(func=cmd_deploy)
+
     args = ap.parse_args(argv)
     args.func(args)
 
 
 if __name__ == "__main__":
     main()
+

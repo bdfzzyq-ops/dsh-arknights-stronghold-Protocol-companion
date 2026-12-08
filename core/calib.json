@@ -262,6 +262,134 @@
       "key_target": [
         309,
         793
+      ],
+      "solo_entry": [
+        1625,
+        950
+      ],
+      "quick_entry": [
+        1225,
+        950
+      ],
+      "invite_entry": [
+        1037,
+        945
+      ],
+      "theme_entry": [
+        472,
+        945
+      ],
+      "diff_list_down": [
+        1822,
+        67
+      ],
+      "diff_list_up": [
+        1822,
+        22
+      ],
+      "diff_start": [
+        1717,
+        950
+      ],
+      "prep_ready": [
+        1560,
+        955
+      ],
+      "prep_cards": [
+        [
+          1067,
+          375
+        ],
+        [
+          1267,
+          375
+        ],
+        [
+          1467,
+          375
+        ],
+        [
+          1667,
+          375
+        ]
+      ],
+      "prep_confirm": [
+        1620,
+        920
+      ],
+      "battle_ready": [
+        1738,
+        170
+      ],
+      "battle_ready_confirm": [
+        1288,
+        733
+      ],
+      "shop_toggle": [
+        1700,
+        945
+      ],
+      "shop_cards": [
+        [
+          776,
+          888
+        ],
+        [
+          995,
+          888
+        ],
+        [
+          1282,
+          888
+        ],
+        [
+          1512,
+          888
+        ]
+      ],
+      "sell_button": [
+        958,
+        392
+      ],
+      "enemy_info": [
+        1418,
+        48
+      ],
+      "level_up": [
+        400,
+        812
+      ],
+      "grab_cancel": [
+        500,
+        422
+      ],
+      "borrow_entry": [
+        1717,
+        280
+      ],
+      "borrow_tab": [
+        333,
+        58
+      ],
+      "borrow_slot_y": [
+        0,
+        882
+      ],
+      "borrow_cols": [
+        337,
+        562,
+        787,
+        1012,
+        1259,
+        1551
+      ],
+      "borrow_refresh": [
+        1855,
+        62
+      ],
+      "borrow_pick": [
+        259,
+        900
       ]
     }
   },

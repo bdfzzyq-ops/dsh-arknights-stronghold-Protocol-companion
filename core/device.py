@@ -125,12 +125,23 @@ class Device:
         return p
 
     def size(self) -> tuple[int, int]:
+        """画面实际宽高：以帧缓冲为准（横屏游戏下 wm size 报的是竖屏物理尺寸）。"""
+        if getattr(self, "_size", None):
+            return self._size
+        r = self._run(["exec-out", "screencap"], timeout=30)
+        data = r.stdout
+        if len(data) >= 8:
+            w, h = struct.unpack("<II", data[:8])
+            if w and h:
+                self._size = (int(w), int(h))
+                return self._size
         out = self.shell("wm", "size")
         # Physical size: 1920x1080
         for token in str(out).replace(":", " ").split():
             if "x" in token and token.replace("x", "").isdigit():
                 w, h = token.split("x")
-                return int(w), int(h)
+                self._size = (int(w), int(h))
+                return self._size
         return 1920, 1080
 
     def foreground(self) -> str:

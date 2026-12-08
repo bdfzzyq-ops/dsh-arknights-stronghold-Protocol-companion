@@ -1,0 +1,194 @@
+{
+ "boss_1": {
+  "id": "boss_1",
+  "name": "假想敌：胄",
+  "enemy_key": "enemy_9013_acstmk",
+  "weight": 10,
+  "blood_point": {
+   "FUNNY": 312048,
+   "NORMAL": 1040160,
+   "HARD": 2600400,
+   "ABYSS": 6501000
+  }
+ },
+ "boss_2": {
+  "id": "boss_2",
+  "name": "假想敌：铳",
+  "enemy_key": "enemy_9017_achunt",
+  "weight": 10,
+  "blood_point": {
+   "FUNNY": 145800,
+   "NORMAL": 486000,
+   "HARD": 1215000,
+   "ABYSS": 3037500
+  }
+ },
+ "boss_3": {
+  "id": "boss_3",
+  "name": "假想敌：管",
+  "enemy_key": "enemy_9021_acduml",
+  "weight": 10,
+  "blood_point": {
+   "FUNNY": 317520,
+   "NORMAL": 1058400,
+   "HARD": 2646000,
+   "ABYSS": 6615000
+  }
+ },
+ "boss_4": {
+  "id": "boss_4",
+  "name": "盐风主教昆图斯",
+  "enemy_key": "enemy_1521_dslily",
+  "weight": 10,
+  "blood_point": {
+   "FUNNY": 314640,
+   "NORMAL": 1048800,
+   "HARD": 2622000,
+   "ABYSS": 6555000
+  }
+ },
+ "boss_6": {
+  "id": "boss_6",
+  "name": "阿利斯泰尔，帝国余晖",
+  "enemy_key": "enemy_9032_aclionk",
+  "weight": 10,
+  "blood_point": {
+   "FUNNY": 279720,
+   "NORMAL": 932400,
+   "HARD": 2331000,
+   "ABYSS": 5827500
+  }
+ },
+ "boss_7": {
+  "id": "boss_7",
+  "name": "“萨米的意志”",
+  "enemy_key": "enemy_9033_acdeer",
+  "weight": 10,
+  "blood_point": {
+   "FUNNY": 319968,
+   "NORMAL": 1066560,
+   "HARD": 2666400,
+   "ABYSS": 6666000
+  }
+ },
+ "boss_8": {
+  "id": "boss_8",
+  "name": "假想敌：胄",
+  "enemy_key": "enemy_9013_acstmk_2",
+  "weight": 10,
+  "blood_point": {
+   "FUNNY": 517104,
+   "NORMAL": 1723680,
+   "HARD": 4309200,
+   "ABYSS": 10773000
+  }
+ },
+ "boss_9": {
+  "id": "boss_9",
+  "name": "假想敌：铳",
+  "enemy_key": "enemy_9017_achunt_2",
+  "weight": 10,
+  "blood_point": {
+   "FUNNY": 387504,
+   "NORMAL": 1291680,
+   "HARD": 3229200,
+   "ABYSS": 8073000
+  }
+ },
+ "boss_10": {
+  "id": "boss_10",
+  "name": "假想敌：管",
+  "enemy_key": "enemy_9021_acduml_2",
+  "weight": 10,
+  "blood_point": {
+   "FUNNY": 675792,
+   "NORMAL": 2252640,
+   "HARD": 5631600,
+   "ABYSS": 14079000
+  }
+ },
+ "boss_11": {
+  "id": "boss_11",
+  "name": "假想敌：械",
+  "enemy_key": "enemy_9029_acfnc",
+  "weight": 10,
+  "blood_point": {
+   "FUNNY": 191520,
+   "NORMAL": 638400,
+   "HARD": 1596000,
+   "ABYSS": 3990000
+  }
+ },
+ "boss_12": {
+  "id": "boss_12",
+  "name": "假想敌：茧",
+  "enemy_key": "enemy_9035_acspider",
+  "weight": 10,
+  "blood_point": {
+   "FUNNY": 298800,
+   "NORMAL": 996000,
+   "HARD": 2490000,
+   "ABYSS": 6225000
+  }
+ },
+ "boss_13": {
+  "id": "boss_13",
+  "name": "假想敌：鳍",
+  "enemy_key": "enemy_9037_aceel",
+  "weight": 10,
+  "blood_point": {
+   "FUNNY": 166320,
+   "NORMAL": 554400,
+   "HARD": 1386000,
+   "ABYSS": 3465000
+  }
+ },
+ "boss_14": {
+  "id": "boss_14",
+  "name": "假想敌：械",
+  "enemy_key": "enemy_9029_acfnc_2",
+  "weight": 10,
+  "blood_point": {
+   "FUNNY": 395010,
+   "NORMAL": 1316700,
+   "HARD": 3291750,
+   "ABYSS": 8229375
+  }
+ },
+ "boss_15": {
+  "id": "boss_15",
+  "name": "假想敌：茧",
+  "enemy_key": "enemy_9035_acspider_2",
+  "weight": 10,
+  "blood_point": {
+   "FUNNY": 510948,
+   "NORMAL": 1703160,
+   "HARD": 4257900,
+   "ABYSS": 10644750
+  }
+ },
+ "boss_16": {
+  "id": "boss_16",
+  "name": "假想敌：鳍",
+  "enemy_key": "enemy_9037_aceel_2",
+  "weight": 10,
+  "blood_point": {
+   "FUNNY": 393450,
+   "NORMAL": 1311500,
+   "HARD": 3278750,
+   "ABYSS": 8196875
+  }
+ },
+ "boss_17": {
+  "id": "boss_17",
+  "name": "矩兽",
+  "enemy_key": "enemy_2124_dyjsfg",
+  "weight": 10,
+  "blood_point": {
+   "FUNNY": 119340,
+   "NORMAL": 397800,
+   "HARD": 994500,
+   "ABYSS": 2486250
+  }
+ }
+}

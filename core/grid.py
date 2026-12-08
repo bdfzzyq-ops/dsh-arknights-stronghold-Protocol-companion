@@ -73,27 +73,13 @@ def resolve_xy(calib: dict, dotted: str):
 
 
 def check(calib: dict) -> list[str]:
-    """返回缺失字段清单，空列表表示可战斗。"""
+    """返回缺失字段清单，空列表表示当前部署链路可用。
+
+    当前链路：仿射 AFFINE（core/battle.py 里写死）+ 商店按钮 SHOP_BTN（core/screens.py 里写死）
+    + 分辨率 1920x1080。旧矩形四角 field.corners 已废弃，不再检查。
+    """
     need = []
-    f = calib.get("field") or {}
-    corners = f.get("corners") or {}
-    for k in ("left", "top", "right", "bottom"):
-        if not corners.get(k):
-            need.append(f"field.corners.{k}")
-    if not f.get("cols"):
-        need.append("field.cols")
-    if not f.get("rows"):
-        need.append("field.rows")
-    if not (calib.get("shop") or {}).get("slots"):
-        need.append("shop.slots")
-    if not (calib.get("operator_bar") or {}).get("cards"):
-        need.append("operator_bar.cards")
-    if not (calib.get("facing") or {}).get("right"):
-        need.append("facing.right")
-    for path in ("screens.room.准备", "screens.room.加入"):
-        node = calib
-        for part in path.split("."):
-            node = (node or {}).get(part) if isinstance(node, dict) else None
-        if not node:
-            need.append(path)
+    res = [int(v) for v in (calib.get("resolution") or [])]
+    if res != [1920, 1080]:
+        need.append("resolution")
     return need

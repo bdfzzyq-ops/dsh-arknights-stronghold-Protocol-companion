@@ -277,9 +277,9 @@ window.__ModuleLoader__.load({
             'details',
             { style: { marginTop: 12 } },
             h('summary', { style: { ...C.hint, cursor: 'pointer' } }, '高级：路径（一般不用改）'),
-            field('项目根目录', 'repoRoot', { placeholder: 'D:\\Project\\arknights-pilot' }),
+            field('项目根目录', 'repoRoot', { placeholder: 'D:\\卫戍协议伴侣' }),
             field('python 解释器', 'pythonPath', { placeholder: 'D:\\Program Files\\Python\\python.exe' }),
-            field('adb 可执行文件', 'adbPath', { placeholder: 'D:\\leidian\\LDPlayer14\\adb.exe' }),
+            field('adb 可执行文件', 'adbPath', { placeholder: 'D:\\Program Files\\Netease\\MuMu\\nx_device\\15.0\\shell\\adb.exe' }),
           ),
           h(
             'div',

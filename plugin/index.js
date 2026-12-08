@@ -31,9 +31,9 @@ const DEFAULTS = Object.freeze({
   mainPlayerName: '',
   strategy: 'selfish',
   autoJoin: false,
-  repoRoot: 'D:\\Project\\arknights-pilot',
+  repoRoot: 'D:\\卫戍协议伴侣',
   pythonPath: 'D:\\Program Files\\Python\\python.exe',
-  adbPath: 'D:\\leidian\\LDPlayer14\\adb.exe',
+  adbPath: 'D:\\Program Files\\Netease\\MuMu\\nx_device\\15.0\\shell\\adb.exe',
 })
 
 function configPath() {

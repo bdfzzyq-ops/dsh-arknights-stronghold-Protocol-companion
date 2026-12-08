@@ -1,121 +1,185 @@
-"""视觉层：模板匹配 + 标注。装了 opencv 就用 cv2，没装走 numpy FFT 兜底。
+"""识别层：把截图变成结构化数据（OCR + 颜色判定）。
 
-为什么需要：AI 看图能认字，但认不出「同一个按钮在两次截图里差 3 个像素」。
-所以固定 UI（购买、刷新、准备、技能键）用模板匹配锁死坐标，AI 只判断语义。
+只做"读"，不做"点"。所有坐标都是 1920×1080 设备坐标。
+
+依赖 rapidocr-onnxruntime（纯 python，模型随包）。装不上时 import 失败，
+调用方自己 try/except —— 本模块不静默降级，宁可报错也别给错数据。
 """
-
 from __future__ import annotations
-
-import numpy as np
-
-try:  # 有 cv2 走 cv2
-    import cv2  # type: ignore
-
-    HAS_CV2 = True
-except Exception:  # pragma: no cover
-    HAS_CV2 = False
-
-from PIL import Image, ImageDraw
 
 from pathlib import Path
 
+import numpy as np
 
-def load_rgb(path: str | Path) -> np.ndarray:
-    return np.array(Image.open(path).convert("RGB"))
-
-
-def save_rgb(arr: np.ndarray, path: str | Path) -> Path:
-    p = Path(path)
-    p.parent.mkdir(parents=True, exist_ok=True)
-    Image.fromarray(arr).save(p)
-    return p
+_engine = None
 
 
-def to_gray(rgb: np.ndarray) -> np.ndarray:
-    if rgb.ndim == 3:
-        return (0.299 * rgb[:, :, 0] + 0.587 * rgb[:, :, 1] + 0.114 * rgb[:, :, 2]).astype(np.float32)
-    return rgb.astype(np.float32)
+def _ocr():
+    """RapidOCR 单例（首次加载模型约 1s，之后复用）。"""
+    global _engine
+    if _engine is None:
+        from rapidocr_onnxruntime import RapidOCR
+        _engine = RapidOCR()
+    return _engine
 
 
-def _ncc_fft(screen_gray: np.ndarray, tpl_gray: np.ndarray) -> np.ndarray:
-    """归一化互相关（FFT 实现），返回同尺寸得分图。没有 cv2 时的兜底。"""
-    sh, sw = screen_gray.shape
-    th, tw = tpl_gray.shape
-    if th > sh or tw > sw:
-        return np.zeros((1, 1), dtype=np.float32)
-    s = screen_gray - screen_gray.mean()
-    t = tpl_gray - tpl_gray.mean()
-    t_norm = np.sqrt((t * t).sum())
-    if t_norm == 0:
-        return np.zeros((sh - th + 1, sw - tw + 1), dtype=np.float32)
-
-    # 相关 = IFFT(FFT(s) * conj(FFT(t_padded)))
-    fh, fw = 1 << (sh - 1).bit_length(), 1 << (sw - 1).bit_length()
-    S = np.fft.rfft2(s, s=(fh, fw))
-    T = np.fft.rfft2(t, s=(fh, fw))
-    corr = np.fft.irfft2(S * np.conj(T), s=(fh, fw))
-    corr = corr[: sh - th + 1, : sw - tw + 1]
-
-    # 局部平方和 → 局部分母
-    ones = np.ones((th, tw), dtype=np.float32)
-    Os = np.fft.rfft2(np.ones_like(s), s=(fh, fw))
-    Ot = np.fft.rfft2(ones, s=(fh, fw))
-    local_sum = np.fft.irfft2(Os * np.conj(Ot), s=(fh, fw))[: sh - th + 1, : sw - tw + 1]
-    Os2 = np.fft.rfft2(s * s, s=(fh, fw))
-    local_sq = np.fft.irfft2(Os2 * np.conj(Ot), s=(fh, fw))[: sh - th + 1, : sw - tw + 1]
-    n = th * tw
-    var = np.maximum(local_sq - local_sum**2 / n, 1e-6)
-    return (corr / (np.sqrt(var) * t_norm)).astype(np.float32)
+def _load(png) -> np.ndarray:
+    """png 可以是路径或 ndarray，统一成 HxWx3 uint8。"""
+    if isinstance(png, np.ndarray):
+        return png if png.ndim == 3 else np.stack([png] * 3, axis=-1)
+    from PIL import Image
+    return np.asarray(Image.open(png).convert("RGB"))
 
 
-def match(
-    screen_rgb: np.ndarray,
-    tpl_rgb: np.ndarray,
-    threshold: float = 0.85,
-    max_hits: int = 20,
-) -> list[dict]:
-    """返回 [{x,y,w,h,score}]，x/y 是模板左上角。"""
-    th, tw = tpl_rgb.shape[:2]
-    if HAS_CV2:
-        res = cv2.matchTemplate(screen_rgb, tpl_rgb, cv2.TM_CCOEFF_NORMED)
-        ys, xs = np.where(res >= threshold)
-        hits = [
-            {"x": int(x), "y": int(y), "w": tw, "h": th, "score": float(res[y, x])}
-            for y, x in zip(ys, xs)
-        ]
-    else:
-        res = _ncc_fft(to_gray(screen_rgb), to_gray(tpl_rgb))
-        ys, xs = np.where(res >= threshold)
-        hits = [
-            {"x": int(x), "y": int(y), "w": tw, "h": th, "score": float(res[y, x])}
-            for y, x in zip(ys, xs)
-        ]
-    hits.sort(key=lambda h: -h["score"])
-    # 去重：合并中心距离小于半个模板的命中
-    kept: list[dict] = []
-    for h in hits:
-        cx, cy = h["x"] + tw / 2, h["y"] + th / 2
-        if all(abs(cx - (k["x"] + tw / 2)) > tw / 2 or abs(cy - (k["y"] + th / 2)) > th / 2 for k in kept):
-            kept.append(h)
-        if len(kept) >= max_hits:
-            break
-    return kept
+SHOP_CARD_BAND = (0.62, 0.86)      # 商店卡片列的竖直范围（占整图比例）
+SHOP_CARD_Y = 888                  # 点卡片的 y（卡面下半截，避开价格圈）
 
 
-def find_one(screen_rgb: np.ndarray, tpl_rgb: np.ndarray, threshold: float = 0.85) -> dict | None:
-    hits = match(screen_rgb, tpl_rgb, threshold, max_hits=1)
-    return hits[0] if hits else None
+SHOP_SLOTS = (776, 995, 1282, 1512)   # 商店四张卡的槽位中心 x（设备坐标，固定不居中）
+SHOP_CARD_Y = 888                     # 点卡片的 y
 
 
-def center(hit: dict) -> tuple[int, int]:
-    return hit["x"] + hit["w"] // 2, hit["y"] + hit["h"] // 2
+def shop_slots(img, box_h: int = 130) -> list[dict]:
+    """商店四个卡槽分别有没有卡。
+
+    判据：有卡的槽中间是人物立绘，亮度明显高（实测 V≈96）；空槽显示
+    [NO INFO]，是深灰（V≈70）。用 max 通道均值当 V，不用转 HSV。
+    """
+    img = _load(img)
+    h, w = img.shape[:2]
+    sx, sy = w / 1920.0, h / 1080.0
+    out = []
+    for x in SHOP_SLOTS:
+        cx = int(x * sx)
+        y0 = max(0, int((SHOP_CARD_Y - box_h) * sy))
+        y1 = int((SHOP_CARD_Y + 20) * sy)
+        half = int(70 * sx)
+        a = img[y0:y1, max(0, cx - half):cx + half]
+        if not a.size:
+            out.append({"x": x, "has_card": False, "v": 0.0, "edge": 0.0})
+            continue
+        v = float(a.max(axis=2).mean())
+        prof = a.max(axis=2).mean(axis=0)
+        edge = float(np.abs(np.diff(prof)).max())
+        # 卡框的左右边界会让列亮度剖面跳一下。空槽 [NO INFO] 很平（edge≈3），
+        # 有卡时 ≥10。收起态偶尔有一条 9 左右的边（slot 3），所以再加个亮度条件。
+        has = (edge > 12.0) or (v > 88.0 and edge > 8.0)
+        out.append({"x": x, "has_card": has, "v": round(v, 1), "edge": round(edge, 1)})
+    return out
 
 
-def annotate(screen_rgb: np.ndarray, hits: list[dict], labels: list[str] | None = None) -> np.ndarray:
-    img = Image.fromarray(screen_rgb.copy())
-    draw = ImageDraw.Draw(img)
-    for i, h in enumerate(hits):
-        draw.rectangle([h["x"], h["y"], h["x"] + h["w"], h["y"] + h["h"]], outline=(255, 0, 0), width=3)
-        text = (labels[i] if labels else "") + f" {h['score']:.2f} ({h['x']},{h['y']})"
-        draw.text((h["x"] + 4, max(0, h["y"] - 14)), text, fill=(255, 255, 0))
-    return np.array(img)
+def card_centers(img, band: tuple[float, float] = SHOP_CARD_BAND,
+                 min_w: int = 90, dark: int = 95) -> list[int]:
+    """按列亮度切出商店里每张卡的屏幕中心 x。
+
+    卡面是低亮度大块、卡与卡之间有亮缝，所以按列均值 < dark 找连续暗带。
+    卡少于四张时卡片会居中，固定坐标会点空，所以每次都要现量。
+    """
+    img = _load(img)
+    h, w = img.shape[:2]
+    y0, y1 = int(h * band[0]), int(h * band[1])
+    col = img[y0:y1].mean(axis=(0, 2))
+    m = col < dark
+    out, run = [], None
+    for x, d in enumerate(m):
+        if d and run is None:
+            run = x
+        elif not d and run is not None:
+            if x - run > min_w:
+                out.append((run + x) // 2)
+            run = None
+    if run is not None and w - run > min_w:
+        out.append((run + w) // 2)
+    return out
+
+
+def ocr_region(img: np.ndarray, box: tuple[int, int, int, int],
+               scale: float = 1.0) -> list[dict]:
+    """对一个矩形区做 OCR。
+
+    box = (x0, y0, x1, y1)，设备坐标。scale>1 时先放大再识别（小字用）。
+    返回 [{"text", "conf", "x", "y"}]，x/y 是**设备坐标**的左上角。
+    """
+    x0, y0, x1, y1 = box
+    crop = img[y0:y1, x0:x1]
+    if crop.size == 0:
+        return []
+    if scale != 1.0:
+        from PIL import Image
+        im = Image.fromarray(crop)
+        crop = np.asarray(im.resize(
+            (int(im.width * scale), int(im.height * scale)), Image.LANCZOS))
+    res, _ = _ocr()(crop)
+    out = []
+    for box_pts, text, conf in (res or []):
+        xs = [p[0] / scale for p in box_pts]
+        ys = [p[1] / scale for p in box_pts]
+        out.append({
+            "text": str(text).strip(),
+            "conf": float(conf),
+            "x": int(x0 + min(xs)),
+            "y": int(y0 + min(ys)),
+        })
+    return out
+
+
+# ---------------- 商店 ----------------
+
+SHOP_CARD_HALF = 140                        # 每张卡名字区的左右半宽
+SHOP_CARD_BAND = (950, 1080)                # 名字区上下界（含上方盟约标签）
+CARD_XS = (776, 995, 1282, 1512)            # calib: screens.hf.shop_cards 的 x
+
+
+def read_store(png) -> list[dict]:
+    """读商店 4 张卡：名字 + 盟约标签。**认不出的卡 name 为 None**，不猜。
+
+    做法：每张卡单独框一块做 OCR（整行一起框会被 RapidOCR 连成一条文本行）。
+    卡名永远在最下面那一行，上方是盟约标签 —— 按 y 分开。
+    """
+    img = _load(png)
+    cards = []
+    for i, cx in enumerate(CARD_XS):
+        rows = [r for r in ocr_region(
+            img, (cx - SHOP_CARD_HALF, SHOP_CARD_BAND[0],
+                  cx + SHOP_CARD_HALF, SHOP_CARD_BAND[1]))
+            if r["conf"] >= 0.4]
+        if not rows:
+            cards.append({"idx": i, "name": None, "tags": [], "x": cx})
+            continue
+        best = max(rows, key=lambda r: (r["y"], r["conf"]))
+        tags = [r["text"] for r in rows if r["y"] < best["y"] - 20]
+        cards.append({"idx": i, "name": best["text"], "conf": round(best["conf"], 2),
+                      "tags": tags, "x": cx})
+    return cards
+
+
+# ---------------- 顶部状态栏 ----------------
+
+ROUND_BAND = (560, 10, 760, 70)      # 「回合 N」
+MONEY_BAND = (1660, 620, 1810, 700)  # 资金数字
+LEVEL_BAND = (640, 690, 780, 780)    # 等级徽章
+
+
+def _first_int(rows: list[dict]) -> int | None:
+    """从 OCR 结果里抽第一个整数（容忍「x12」「12/16」这类）。"""
+    import re
+    for r in sorted(rows, key=lambda t: -t["conf"]):
+        m = re.search(r"\d+", r["text"])
+        if m:
+            return int(m.group())
+    return None
+
+
+def read_round(png) -> int | None:
+    img = _load(png)
+    return _first_int(ocr_region(img, ROUND_BAND, scale=2.0))
+
+
+def read_money(png) -> int | None:
+    img = _load(png)
+    return _first_int(ocr_region(img, MONEY_BAND, scale=2.0))
+
+
+def read_level(png) -> int | None:
+    img = _load(png)
+    return _first_int(ocr_region(img, LEVEL_BAND, scale=2.0))

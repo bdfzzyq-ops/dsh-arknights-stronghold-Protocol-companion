@@ -27,7 +27,7 @@ plugin/
 
 ```powershell
 # 方式 A：让 DSH 装（推荐）
-plugin_manager action=install_bundle target="D:\Project\arknights-pilot\plugin"
+plugin_manager action=install_bundle target="D:\卫戍协议伴侣\plugin"
 
 # 方式 B：等价于把本目录作为本地包链进 profile，然后再 install
 # 在 profile 目录外执行，不要手写 profile/package.json
@@ -53,7 +53,7 @@ Host 通过 `GET/POST /_dsh/arknights-pilot/config` 读写，状态走 `GET /_ds
 | `mainPlayerName` | 文本 | 空 | 主账号昵称，纯文本透传，不做任何校验/登录 |
 | `strategy` | 单选 | `selfish` | `selfish` 自私 / `support` 辅助；**只存值**，模型据此读 `skill/strategies/<值>.md` |
 | `autoJoin` | 布尔 | false | 开房后是否自动加入；只存值，由模型行为体现 |
-| `repoRoot` | 文本 | `D:\Project\arknights-pilot` | 插件调用 CLI 的工作目录 |
+| `repoRoot` | 文本 | `D:\卫戍协议伴侣` | 插件调用 CLI 的工作目录 |
 | `pythonPath` | 文本 | `D:\Program Files\Python\python.exe` | |
 | `adbPath` | 文本 | `D:\leidian\LDPlayer14\adb.exe` | 注入成 `ARK_ADB` |
 
