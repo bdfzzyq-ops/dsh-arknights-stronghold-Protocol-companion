@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "receiptId": "b8ef6884-e236-4b65-8e11-d64216487832",
+  "status": "current",
+  "command": "deliver",
+  "type": "workflow",
+  "input": "D:\\卫戍协议伴侣\\.archify\\workflow-arknights-progress-20261209-191153\\candidate.json",
+  "output": "D:\\卫戍协议伴侣\\docs\\flow-progress.html",
+  "specification": {
+    "sha256": "007ababe073a59ea8f27bf0b06cfd6cab0048ffc193a793fa2eb25a49f3d6359",
+    "bytes": 6636
+  },
+  "artifact": {
+    "sha256": "11ce5d03566066b36b8c749103372bba2d32d544ade9cc084695e4d6a6b062f5",
+    "bytes": 767387
+  }
+}

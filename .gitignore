@@ -1,10 +1,35 @@
 __pycache__/
 *.pyc
 *.pyo
-shots/
 logs/
-artifacts/bin/
-artifacts/bili/
 .pytest_cache/
 .venv/
 venv/
+
+# 运行时截图（每次跑脚本自动生成，不进仓库）
+shots/*
+# 界面识别模板与地图底图：screens.py 与 docs/maps/* 直接读这几张，必须保留
+!shots/clean.png
+!shots/ind1.png
+!shots/ind2.png
+!shots/ind3.png
+!shots/ind5.png
+!shots/live3.png
+!shots/live4.png
+!shots/live5.png
+!shots/solo3.png
+!shots/esc1.png
+!shots/desel.png
+!shots/grid10_clean.png
+!shots/held.png
+!shots/high_zones.png
+!shots/lattice.png
+!shots/_stock_test.png
+!shots/flow-174912-verify.png
+!shots/s26.png
+!shots/_in2.png
+!shots/s57.png
+!shots/_r25.png
+
+# 运行日志与二进制大件
+artifacts/

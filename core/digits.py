@@ -207,6 +207,33 @@ def save_template(digit: int, img: np.ndarray, kind: str = "round", idx: int = 0
     return True
 
 
+def learn(img: np.ndarray, kind: str, value: int, overwrite: bool = False) -> list[int]:
+    """已知这一帧的真实数值时，把它的每个数位存成模板（自监督补模板）。
+
+    前提：数位个数与 value 的十进制位数一致，否则一个都不存（对不上宁可不要）。
+    只在模板缺失时写；overwrite=True 才覆盖。返回本次新存下的数位列表。
+    """
+    from PIL import Image
+    s = str(int(value))
+    cs = cells(img, kind)
+    if len(cs) != len(s):
+        return []
+    tpl = templates(kind)
+    saved: list[int] = []
+    for ch, c in zip(s, cs):
+        d = int(ch)
+        if d in tpl and not overwrite:
+            continue
+        bit = _norm(c) > 0.5
+        if bit.sum() < 20:
+            continue
+        Image.fromarray((bit * 255).astype(np.uint8)).save(_tdir(kind) / f"{d}.png")
+        _tpl_cache.pop(kind, None)
+        tpl = templates(kind)
+        saved.append(d)
+    return saved
+
+
 def read_number(img: np.ndarray, kind: str = "round") -> int | None:
     """读数字。模板缺失或不够像就返回 None —— 不猜。"""
     cs = cells(img, kind)
@@ -232,3 +259,115 @@ def read_number(img: np.ndarray, kind: str = "round") -> int | None:
         return int("".join(digits))
     except ValueError:
         return None
+
+# ── 「剩余可放置角色：N」读数（开战判据）─────────────────────────────────────
+# 位置：右侧提示条，数字在 (1868..1916, 685..732)，白字、字号 30×36 左右。
+# 这是游戏自己给出的「本回合还能上几个人」，比我们自己数空格准得多：
+#   N > 0 → 继续摆人；N == 0 → 立即「准备就绪」。
+PLACE_LEFT_BOX = (1864, 682, 1918, 734)
+PLACE_LEFT_DIR = "assets/digits/place_left"
+
+
+def _pl_load(png):
+    from core import vision
+    return vision._load(png) if isinstance(png, str) else png
+
+
+def _pl_glyphs(img):
+    """切出数字的字形框（白字），返回 [(x,y,w,h)]，按 x 排序。"""
+    import numpy as np, cv2
+    x0, y0, x1, y1 = PLACE_LEFT_BOX
+    crop = img[y0:y1, x0:x1]
+    if crop.size == 0:
+        return [], crop
+    g = crop.mean(axis=2)
+    mask = (g > 175).astype(np.uint8) * 255
+    n, _, st, _ = cv2.connectedComponentsWithStats(mask, connectivity=8)
+    out = []
+    for i in range(1, n):
+        x, y, w, h, area = st[i]
+        if 12 <= h <= 50 and 5 <= w <= 40 and area >= 45:
+            out.append((x, y, w, h))
+    out.sort(key=lambda t: t[0])
+    return out, crop
+
+
+def place_left(png, save_new=True):
+    """读「剩余可放置角色：N」。模板没见过这个数字时返回 None 并存一张样本。"""
+    import os
+    import numpy as np
+    from PIL import Image
+    img = _pl_load(png)
+    glyphs, crop = _pl_glyphs(img)
+    if not glyphs:
+        return None
+    os.makedirs(PLACE_LEFT_DIR, exist_ok=True)
+    tpls = []
+    for fn in sorted(os.listdir(PLACE_LEFT_DIR)):
+        if not fn.endswith(".png"):
+            continue
+        try:
+            tpls.append((int(fn.split("_")[0]), Image.open(os.path.join(PLACE_LEFT_DIR, fn)).convert("L")))
+        except Exception:
+            continue
+    digits = ""
+    for (x, y, w, h) in glyphs:
+        glyph = Image.fromarray(crop[y:y + h, x:x + w]).convert("L").resize((24, 32))
+        arr = np.asarray(glyph, dtype=float)
+        best, best_d = None, 1e9
+        for (d, t) in tpls:
+            ta = np.asarray(t.resize((24, 32)), dtype=float)
+            dist = float(np.abs(arr - ta).mean())
+            if dist < best_d:
+                best, best_d = d, dist
+        if best is None or best_d > 55:
+            if save_new and best is not None:
+                glyph.save(os.path.join(PLACE_LEFT_DIR, f"??_{len(os.listdir(PLACE_LEFT_DIR)):02d}.png"))
+            return None
+        digits += str(best)
+    try:
+        return int(digits)
+    except ValueError:
+        return None
+
+def place_left_slide(png, region=(1480, 655, 1920, 780)):
+    """在右侧提示条里滑动匹配数字模板，返回读数（目前只有 0 的模板）。
+
+    比"先固定框再切字形"稳：位置会随数字位数左右移动，固定框很容易切空。
+    """
+    import os
+    import numpy as np
+    import cv2
+    from core import vision
+    img = vision._load(png) if isinstance(png, str) else png
+    x0, y0, x1, y1 = region
+    roi = img[y0:y1, x0:x1]
+    if roi.size == 0:
+        return None
+    gray = cv2.cvtColor(roi, cv2.COLOR_RGB2GRAY) if roi.ndim == 3 else roi
+    best = (0.0, None)
+    if not os.path.isdir(PLACE_LEFT_DIR):
+        return None
+    for fn in os.listdir(PLACE_LEFT_DIR):
+        if not fn.startswith("0") and not fn.split("_")[0].isdigit():
+            continue
+        try:
+            tpl = cv2.imread(os.path.join(PLACE_LEFT_DIR, fn), cv2.IMREAD_GRAYSCALE)
+        except Exception:
+            continue
+        if tpl is None:
+            continue
+        for sc in (0.8, 1.0, 1.2, 1.5):
+            t = cv2.resize(tpl, None, fx=sc, fy=sc)
+            if t.shape[0] >= gray.shape[0] or t.shape[1] >= gray.shape[1]:
+                continue
+            res = cv2.matchTemplate(gray, t, cv2.TM_CCOEFF_NORMED)
+            v = float(res.max())
+            if v > best[0]:
+                best = (v, fn.split("_")[0])
+    if best[1] is not None and best[0] >= 0.62:
+        try:
+            return int(best[1])
+        except ValueError:
+            return None
+    return None

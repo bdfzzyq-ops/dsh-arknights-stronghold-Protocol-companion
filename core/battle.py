@@ -452,7 +452,63 @@ CARD_W = 185          # 单张手牌宽度（实测 170~192）
 CARD_PITCH = 157      # 相邻两张牌的中心间距（实测 155~157）
 
 
-def bench_units_px(png_path, band=(760, 965), xrange=(1040, 1620),
+def bench_badge_slots(png_path, band=(760, 1010), xrange=(660, 1720), pitch=145.0):
+    """用手牌干员头顶的**等级徽章**（深底白字的 ①）定位每个干员，返回 [(cx, cy, w, h)]。
+
+    为什么换这条路（2026-12-09）：整备区里站着的干员互相贴得很近，按「暗像素连通块」
+    切会粘连/漏检（实测 6 个人只切出 4 块，且高度 132~215 乱跳）。而每人头顶都有且
+    只有一个等级徽章，徽章之间间距固定（实测 157px），比连通块稳得多。
+
+    实测几何：徽章 37×37、深色底 < 95、面积 ≈1200；干员身体中心 ≈ 徽章中心右移 55、下移 20。
+    """
+    import numpy as _np
+
+    try:
+        import cv2
+    except Exception:
+        return []
+
+    img = _img(png_path).astype(_np.uint8)
+    g = cv2.cvtColor(img, cv2.COLOR_RGB2GRAY)
+    y0, y1 = band
+    x0, x1 = xrange
+    if g.shape[0] <= y0 or g.shape[1] <= x0:
+        return []
+    y1 = min(y1, g.shape[0])
+    x1 = min(x1, g.shape[1])
+    sub = g[y0:y1, x0:x1]
+    if sub.size == 0:
+        return []
+    dark = (sub < 95).astype(_np.uint8)
+    n, _lab, stats, _cent = cv2.connectedComponentsWithStats(dark, 8)
+    out = []
+    for i in range(1, n):
+        x, y, w, h, area = stats[i]
+        if not (30 <= w <= 46 and 30 <= h <= 46 and area > 900):
+            continue
+        bx, by = x0 + x + w // 2, y0 + y + h // 2
+        # 徽章在左上角，抓取点要往下落进躯干：实测 badge_y+60 抓空（landing=None）、
+        # badge_y+90 才拖得动（px≈2500~5000）。
+        out.append((float(bx + 55), float(by + 90), float(w), float(h)))
+    # 去重：同一个徽章有时会被拆成两块（相邻卡位差 ~147，簇内 <60 视为同一个）
+    out.sort(key=lambda t: t[0])
+    merged = []
+    for it in out:
+        if merged and it[0] - merged[-1][0] < pitch * 0.4:
+            continue
+        merged.append(it)
+    # 只留「最下面那一行」：手牌永远在屏幕最下方，场上干员的徽章都在它上面。
+    if not merged:
+        return []
+    rows = {}
+    for it in merged:
+        key = int(round(it[1] / 25.0))
+        rows.setdefault(key, []).append(it)
+    hand_row = max(rows.values(), key=lambda r: max(x[1] for x in r))
+    return sorted(hand_row, key=lambda t: t[0])
+
+
+def bench_units_px(png_path, band=(800, 1065), xrange=(700, 1660),
                    thresh: int = 75, min_area: int = 3000, min_h: int = 60,
                    split: bool = True):
     """在整备区里用像素直接找手牌，返回按 x 从左到右的 [(cx, cy, w, h)]（已拆粘连）。
@@ -1145,3 +1201,40 @@ def sell_at(dev, x: int, y: int, above: bool = True, dy: int = 150,
     time.sleep(1.3)
     dev.capture_png(after)
     return {"ok": True, "before": before, "after": after}
+
+# ── 整备区（下场待放的干员）识别 ─────────────────────────────────────────────
+# 实测几何：干员**站在木板台上**，脚底 y≈755、身体中心 y≈700；台子左端 x≈250，
+# 到 x≈1300 就出画（再往右是岩石/崖壁，投影会骗人）。之前按「6 个固定槽位
+# x=805..1551 / y=910」找，那其实是商店卡牌那一行，空手也报 6 人 → 无限 place。
+# 现在用「列投影 }: 在 y 690..765 这条腿带里，人形是连续的一段暗列，之间有空缝。
+HAND_BAND = (820, 940)   # 实测手牌人形在 y 820~940（腿带），690~765 那一段是空木板
+HAND_X = (250, 1760)   # 手牌会靠右排（只有 2~3 人时站在 x≈1400~1600），左边留到 250 兜底
+HAND_GRAB_Y = 880   # 取腿带中点；实测抓到木板上会被当成点击、抓到头部会弹详情
+
+
+def hand_units(png):
+    """整备区里的干员：返回 [(grab_x, grab_y, w, h)]，按 x 从左到右。"""
+    from core import vision
+    img = vision._load(png) if isinstance(png, str) else png
+    y0, y1 = HAND_BAND
+    x0, x1 = HAND_X
+    g = img[y0:y1, x0:x1].mean(axis=2)
+    col = (g < 95).sum(axis=0)
+    runs, cur, last = [], None, -10 ** 9
+    for i, v in enumerate(col):
+        if v >= 12:
+            if cur is None:
+                cur = i
+            last = i
+        elif cur is not None and i - last > 22:
+            if last - cur >= 40:
+                runs.append((x0 + cur, x0 + last))
+            cur = None
+    if cur is not None and last - cur >= 40:
+        runs.append((x0 + cur, x0 + last))
+    out = []
+    for a, b in runs:
+        cx = (a + b) / 2.0
+        out.append((float(cx), float(HAND_GRAB_Y), float(b - a), float(y1 - y0)))
+    out.sort(key=lambda t: t[0])
+    return out

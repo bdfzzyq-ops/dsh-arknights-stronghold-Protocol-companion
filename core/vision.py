@@ -61,9 +61,13 @@ def shop_slots(img, box_h: int = 130) -> list[dict]:
         v = float(a.max(axis=2).mean())
         prof = a.max(axis=2).mean(axis=0)
         edge = float(np.abs(np.diff(prof)).max())
-        # 卡框的左右边界会让列亮度剖面跳一下。空槽 [NO INFO] 很平（edge≈3），
-        # 有卡时 ≥10。收起态偶尔有一条 9 左右的边（slot 3），所以再加个亮度条件。
-        has = (edge > 12.0) or (v > 88.0 and edge > 8.0)
+        # 两条判据取并：
+        #   v     —— 有卡的槽是人物立绘，亮度明显高（≈96~113）；空槽 [NO INFO] 深灰（≈70~73）。
+        #            刚买不起的卡会被压暗，edge 会掉到 5 左右，这时只能靠 v。
+        #   edge  —— 卡框边界让列亮度剖面跳一下；空槽很平（≈3），有卡通常 ≥10。
+        # 实测四帧（含买完一张后的暗卡）全部判对：776(73.5,3.1)F 995(104.8,12.2)T
+        # 1282(112.6,5.0)T 1512(69.7,7.7)F。
+        has = (v > 88.0) or (edge > 12.0)
         out.append({"x": x, "has_card": has, "v": round(v, 1), "edge": round(edge, 1)})
     return out
 

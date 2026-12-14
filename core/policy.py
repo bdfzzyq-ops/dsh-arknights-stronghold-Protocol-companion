@@ -92,6 +92,12 @@ _tables: dict[str, dict] = {}
 
 # 以下常量逐个对应 server/match/bot.js 里同名常量，改了要在注释里写新来源
 TIER_POWER = [0.0, 10.0, 12.5, 15.0, 18.0, 21.5, 25.0]   # bot.js:TIER_POWER
+# ↓↓↓ 以下常量直接照抄 D:\_ref\Stronghold-Protocol\server\match\bot.js，不要自己调
+LEVEL_TARGET = [1, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 5, 5, 5, 5, 5]   # bot.js:198 index=回合
+BOT_MAX_LEVEL = 5                                                   # bot.js:199
+BUY_FULL_MIN = 8.0                                                  # bot.js:169 场上满员时的买入门槛
+MAX_PAIRS = 4                                                       # bot.js:178
+
 CORE_MEMBER = 10.0        # bot.js:CORE_MEMBER
 MAX_PAIRS = 4             # bot.js:MAX_PAIRS
 ENGINE_BONUS = 10.0       # bot.js:ENGINE_BONUS
@@ -229,6 +235,27 @@ SELF_BOND_RE = re.compile(r"自身(所属|已激活)的?盟约")
 PLAN_UNIT_SHARE = 0.25        # bot.js:PLAN_UNIT_SHARE（只用在 unitBase，不用于 buyScore）
 
 _traits_cache: dict[str, dict] = {}
+
+
+def sort_hand(items) -> list:
+    """按游戏手牌的排列规则排序：**先等级，再名称**（从左到右）。
+
+    `User said (m04341)`：「手牌是固定的不会自己位移，可以写一个 sort() 函数
+    干员从左到右先按等级，再按名称排序」——游戏自己就是这么排的，所以照着排一遍，
+    就能把「第几个槽位」和「是哪个干员」对上号。
+
+    items 每项需要 name（可缺）与 level（可缺，缺就按 1 算）；返回新列表，不改入参。
+    名称按中文码位比较（等价于游戏内的字典序），未知名字排在已知名字之后。
+    """
+    def key(it):
+        try:
+            lv = int(it.get("level") or 1)
+        except (TypeError, ValueError):
+            lv = 1
+        name = it.get("name")
+        return (lv, 0 if name else 1, name or "")
+
+    return sorted(items or [], key=key)
 
 
 def traits_of(unit: dict) -> dict:
@@ -503,61 +530,118 @@ def score_store_item(item: dict, state: dict, ctx: dict | None = None) -> tuple[
 UPGRADE_ROUNDS = (1, 3, 5, 7)   # 来源：skills/arknights-ws-economy（第 1/3/5/7 回合升本）
 
 
+def plan_level(round_no: int) -> int:
+    """bot.js:planLevel —— LEVEL_TARGET[回合]，封顶 BOT_MAX_LEVEL。"""
+    i = min(len(LEVEL_TARGET) - 1, max(0, int(round_no)))
+    return min(LEVEL_TARGET[i], BOT_MAX_LEVEL)
+
+
+UPGRADE_PRICE = {1: 4, 2: 8, 3: 12, 4: 16, 5: 20}
+
+
 def plan(state: dict) -> list[dict]:
-    """给当前局面排一串动作。**纯函数**，不读 priors 以外的东西。"""
+    """照 bot.js 的 prep 流程排动作：升本 → 买卡（门槛 buyScore-price）→ 花光钱（刷新/冻结）→ 上场 → 就绪。
+
+    关键不是我的直觉，而是 bot.js 的三条硬规则：
+      1. levelUp：目标是 `LEVEL_TARGET[回合]`，且**只有场上人数够**（前 4 回合要摆满 deploy_cap，
+         之后 6 个就够）才升本——先上人，再升店。
+      2. buyScore 门槛：`sc = score - price`；**场上没满员时 sc += 8**，门槛是 3；满员时门槛 8。
+         也就是说前期「买得起就买」，不是「比最弱那格强才买」。
+      3. 钱在离开休整期时清零，所以买无可买时用刷新把它花掉。
+    """
     pri = load_priors()
     eco = pri["economy"]
     money = int(state.get("money") or 0)
-    round_no = int(state.get("round") or 1)
-    level = int(state.get("level") or 0)
-    level_cost = state.get("level_cost")
-    bench_n = len(state.get("bench") or [])
+    r = int(state.get("round") or 1)
+    level = int(state.get("level") or 1)
+    bench = list(state.get("bench") or [])
     store = list(state.get("store") or [])
+    free = list(state.get("free") or [])
+    on_board = int(state.get("on_board") or 0)
+    cap = int(state.get("deploy_cap") or 8)
     acts: list[dict] = []
 
-    # 1) 升本：只在 1/3/5/7，且没到 5 级
-    if (round_no in UPGRADE_ROUNDS and level < pri["level"]["cap"]
-            and level_cost is not None and money >= int(level_cost)):
-        acts.append({"op": "upgrade", "why": f"第 {round_no} 回合是升本回合，"
-                                             f"钱 {money} ≥ 费用 {level_cost}"})
-        money -= int(level_cost)
+    board_full = (len(bench) + on_board) >= cap
 
-    # 2) 买卡：按分数从高到低，买得起就买，bench 满了就停
+    # 1) 升本（bot.js:levelUp）
+    target = plan_level(r)
+    price = int(state.get("level_cost") or UPGRADE_PRICE.get(level, 4))
+    board_ready = on_board >= (cap if r <= 4 else min(cap, 6))
+    want_lv = False
+    if price == 0:
+        want_lv = True
+    elif level < target and (board_ready or r >= 6):
+        want_lv = True
+    elif level < min(target + 1, BOT_MAX_LEVEL) and price <= 2 and board_ready:
+        want_lv = True
+    elif money >= price + 14:
+        want_lv = True
+    if want_lv and level < BOT_MAX_LEVEL and money >= price:
+        acts.append({"op": "upgrade", "why": f"目标 {target} 级（第 {r} 回合），当前 {level} 级，钱 {money} ≥ {price}"
+                                             + ("，场上人数够" if board_ready else "")})
+        money -= price
+        level += 1
+
+    # 2) 买卡（bot.js:buyLoopSteps 的 best/bestS 判定）
     scored = []
     for it in store:
         sc, why = score_store_item(it, {**state, "money": money})
-        if sc > P_CANT_AFFORD:
-            scored.append((sc, it, why))
+        cst = int(it.get("cost") or 0)
+        s2 = sc - cst
+        if not board_full:
+            s2 += 8.0                      # bot.js: `if (!boardFull) sc += 8;`
+        scored.append((s2, it, why))
     scored.sort(key=lambda t: (-t[0], t[1].get("idx", 0)))
 
-    for sc, it, why in scored:
-        if bench_n >= eco["bench_size"]:
+    threshold = BUY_FULL_MIN if board_full else 3.0
+    bought_idx = set()
+    for s2, it, why in scored:
+        if s2 < threshold:
+            break
+        cst = int(it.get("cost") or 0)
+        if cst > money:
+            continue
+        if len(bench) >= eco["bench_size"]:
             acts.append({"op": "skip", "why": "整备区满了，先放人再买"})
             break
-        cost = int(it.get("cost") or 0)
-        if cost > money:
-            continue
-        acts.append({"op": "buy", "idx": it["idx"], "score": sc,
-                     "card": it.get("name"), "why": "；".join(why)})
-        money -= cost
-        bench_n += 1
+        acts.append({"op": "buy", "idx": it["idx"], "x": it.get("x"), "score": round(s2, 1),
+                     "cost": cst, "card": it.get("name"), "why": "；".join(why)})
+        bought_idx.add(it["idx"])
+        money -= cst
+        bench_n = len(bench) + 1
 
-    # 3) 还剩钱但商店没货 → 刷新；钱不够刷新 → 冻结值得留的
-    bought = {a["idx"] for a in acts if a["op"] == "buy"}
-    if money >= eco["refresh_price"] and not bought and store:
-        acts.append({"op": "refresh", "why": f"钱还剩 {money}，商店里的都买过了"})
-    elif money < eco["refresh_price"] + 1:
-        for _sc, it, _why in scored:
-            if it.get("idx") in bought:
-                continue
-            acts.append({"op": "freeze", "idx": it["idx"],
-                         "why": "买不起但值得留到下一回合（冻结 0 费）"})
+    # 3) 上场（先上人：空场必掉血）
+    n_place = min(len(bench), len(free))
+    try:
+        from core import layout as _layout
+        targets = _layout.plan_placement(n_place, ground=free)
+    except Exception:
+        targets = [tuple(c) for c in free[:n_place]]
+    for i in range(min(n_place, len(targets))):
+        k, j = targets[i]
+        acts.append({"op": "place", "k": k, "j": j,
+                     "why": f"整备区 {len(bench)} 人未上场，{len(free)} 个空格（通道优先）"})
 
-    # 4) 离开休整期前必须把钱花光：剩钱会被清空
-    if money > 0 and not any(a["op"] in ("buy", "upgrade") for a in acts):
-        acts.append({"op": "warn", "why": f"还有 {money} 块没花，离开休整期会清空"})
+    # 4) 花光钱（bot.js:spendDown）+ 冻结（bot.js:maybeFreeze，只冻能凑三连且买不起的）
+    from core import brain as _brain
+    refresh_price = int(eco.get("refresh_price") or 1)
+    if not any(a["op"] == "buy" for a in acts):
+        n_ref = _brain.spend_down(money, refresh_price)
+        for i in range(n_ref):
+            acts.append({"op": "refresh", "why": f"余额会被清空，第 {i + 1} 次刷新找同名牌（钱 {money - i * refresh_price}）"})
+        money -= n_ref * refresh_price
+        held = {}
+        for b in bench:
+            nm = (b or {}).get("name")
+            if nm:
+                held[nm] = held.get(nm, 0) + 1
+        fz = _brain.maybe_freeze(store, money, held)
+        if fz:
+            acts.append({"op": "freeze", "idx": fz["idx"],
+                         "why": f"买不起但能凑三连：{fz.get('name')}（{fz.get('cost')} 块）"})
 
-    acts.append({"op": "ready", "why": "休整期动作排完了"})
+    # 5) 就绪
+    acts.append({"op": "ready", "why": f"第 {r} 回合动作排完（钱 {money}）"})
     return acts
 
 
@@ -642,3 +726,67 @@ def main(argv: list[str] | None = None) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
+# ── 装备价值 ────────────────────────────────────────────────────────────────
+# 依据：assets/data/items.json（116 条，字段 id/name/tier/price/sell_price/desc）。
+# desc 里是自由文本，例如「攻击力+15%」「阻挡数+1，攻击力+20%，每次再部署时…」，
+# 所以用「关键词 + 紧随的数字」抽收益，再按属性权重折算成和干员同一量纲的分。
+_ITEM_BONUS_W = {
+    "攻击力": 1.0, "攻击速度": 0.7, "防御力": 0.8, "法术抗性": 0.9,
+    "生命上限": 0.7, "阻挡数": 3.2, "技力": 0.8, "再部署": 0.5,
+    "护盾": 1.4, "回复": 0.9, "费用": 1.2,
+}
+_ITEMS = None
+
+
+def _items():
+    global _ITEMS
+    if _ITEMS is not None:
+        return _ITEMS
+    import json, pathlib as _p
+    m = {}
+    try:
+        d = json.load(open(_p.Path("assets/data/items.json"), encoding="utf-8"))
+        for v in (d.values() if isinstance(d, dict) else d):
+            m.setdefault(str(v.get("name")), []).append(v)
+    except Exception:
+        pass
+    _ITEMS = m
+    return _ITEMS
+
+
+def equip_value(name, cost=None):
+    """一件装备值多少分：属性收益折算 + 阶数 + 商店价（可直接套用公卖价）。
+
+    `cost` 就是商店牌面上的价格；给的时候按 4 分/资金计入，
+    这样「贵的东西更强」这条经验也会进模型，不用另建表。
+    """
+    import re
+    rows = _items().get(str(name)) or []
+    desc = (rows[0].get("desc") or "") if rows else ""
+    tier = int(rows[0].get("tier") or 1) if rows else 1
+    score = 6.0 * tier
+    if cost is None and rows:
+        prices = [r.get("price") for r in rows if r.get("price")]
+        cost = min(prices) if prices else None
+    if cost:
+        score += 4.0 * float(cost)
+    # 每个属性**只取一次最大值**：描述里同一个词会出现多次（「阻挡数+1，攻击力+20%……
+    # 每次再部署时上述加成效果叠加」），逐次累加会把虹彩活血饮料顶到 77 分。
+    # 百分比类（攻击/攻速/防御/法抗/生命）按「每 10% = 1 分」折算，避免 20% 直接变成 20 分。
+    _PCT = {"攻击力", "攻击速度", "防御力", "法术抗性", "生命上限", "回复"}  # 回复是「每秒 75 点」这类绝对值，同样按 10 折一档
+    for kw, w in _ITEM_BONUS_W.items():
+        vals = []
+        for mm in re.finditer(kw + r"[^0-9%]{0,6}(\d+(?:\.\d+)?)", desc):
+            try:
+                vals.append(float(mm.group(1)))
+            except ValueError:
+                pass
+        if not vals:
+            continue
+        v = max(vals)
+        if kw in _PCT:
+            v /= 10.0
+        # 单条收益封顶 12 分：避免「每秒回复 150 点」这种大数字把分值拉爆
+        score += min(v * w, 12.0)
+    return round(score, 2)

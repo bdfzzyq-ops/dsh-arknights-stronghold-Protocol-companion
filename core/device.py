@@ -117,12 +117,41 @@ class Device:
         return rgba[:, :, [0, 1, 2]].copy(), meta
 
     def capture_png(self, path: str | Path) -> Path:
+        """截一张 PNG。
+
+        **不要用 subprocess.run**：它内部走 communicate()，adb.exe 生成的子进程会继承
+        管道句柄，一旦 adbd 卡住，communicate 会在 timeout 之后仍旧永久阻塞
+        （实测 autoplay 整个卡死在 subprocess.run，看门狗栈是 threading.join）。
+        这里用 Popen + wait(timeout) + kill，全程不读管道。
+        """
         p = Path(path)
         p.parent.mkdir(parents=True, exist_ok=True)
-        t0 = time.perf_counter()
-        r = self._run(["exec-out", "screencap", "-p"], timeout=30)
-        p.write_bytes(r.stdout)
-        return p
+        cmd = [self.adb] + (["-s", self.serial] if self.serial else []) + \
+              ["exec-out", "screencap", "-p"]
+        last = None
+        for _ in range(2):
+            fh = open(p, "wb")
+            try:
+                proc = subprocess.Popen(cmd, stdout=fh, stderr=subprocess.DEVNULL,
+                                        creationflags=CREATE_NO_WINDOW)
+                try:
+                    rc = proc.wait(timeout=8)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+                    try:
+                        proc.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        pass
+                    last = TimeoutError("screencap 超时")
+                    rc = -1
+            finally:
+                fh.close()
+            if rc == 0 and p.exists() and p.stat().st_size > 20000:
+                return p
+            time.sleep(0.8)
+        if last is not None:
+            raise last
+        raise RuntimeError(f"截图失败：{p}")
 
     def size(self) -> tuple[int, int]:
         """画面实际宽高：以帧缓冲为准（横屏游戏下 wm size 报的是竖屏物理尺寸）。"""

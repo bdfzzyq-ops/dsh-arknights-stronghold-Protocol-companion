@@ -14,7 +14,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 sys.path.insert(0, r"D:\卫戍协议伴侣")
-from core import battle  # noqa: E402
+from core import battle, flows  # noqa: E402
 from core.device import Device  # noqa: E402
 
 OUT = Path(r"D:\卫戍协议伴侣\shots\sync")
@@ -125,8 +125,9 @@ def scan():
             d.capture_png(shot)
             if has_panel(shot, pre):
                 tiles.append((k, j, x, y, shot))
-            d.tap(1850, 700)
-            time.sleep(0.28)
+            # 撤选：点顶部「休息一下」状态条。它点了不改变任何游戏内容，
+            # 而点棋盘 / 商店 / 准备就绪都可能误触（误放人、误买、误开打）。
+            flows.cancel_select(d, wait=0.28)
     imgs = []
     for k, j, x, y, p in tiles:
         im = Image.open(p).crop(CROP)
