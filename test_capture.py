@@ -19,3 +19,17 @@ class Tests(unittest.TestCase):
         run.side_effect=[SimpleNamespace(stdout=x) for x in [b'',b'device',b'mCurrentFocus=Window{0 com.other/.Main}']]
         with self.assertRaises(ValueError): api['capture']('adb','16384')
         self.assertEqual(run.call_count,3)
+
+    @patch('runpy.run_path')
+    def test_live_frame(self, load):
+        from offline import capture_frame
+        from unittest.mock import Mock
+        capture = Mock(return_value=b'frame')
+        load.return_value = {'discover': lambda: 'adb.exe', 'capture': capture}
+        with capture_frame() as frame:
+            self.assertEqual(frame.read(), b'frame')
+        capture.assert_called_once_with('adb.exe', '16384')
+        load.return_value['discover'] = lambda: ''
+        with self.assertRaises(ValueError):
+            capture_frame()
+        self.assertEqual(capture.call_count, 1)

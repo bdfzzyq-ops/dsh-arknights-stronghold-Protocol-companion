@@ -6,7 +6,7 @@ from tkinter.filedialog import askopenfilename, asksaveasfilename
 def discover():
     for drive in 'CDEFGHI':
         for base in ('Program Files/Netease','Program Files','Netease',''):
-            for folder in ('MuMu/nx_main','MuMu Player 12/shell','MuMuPlayer-12.0/shell','MuMu/nx_device/*/shell','MuMu/emulator/nemu/vmonitor/bin'):
+            for folder in ('MuMuPlayer/nx_main','MuMuPlayer/nx_device/*/shell','MuMu/nx_main','MuMu Player 12/shell','MuMuPlayer-12.0/shell','MuMu/nx_device/*/shell','MuMu/emulator/nemu/vmonitor/bin'):
                 for file in Path(drive+':/',base).glob(folder+'/adb.exe'):
                     return str(file)
     return shutil.which('adb') or ''
@@ -23,7 +23,7 @@ def capture(exe, port):
         return run('-s',device,*args)
     if read('get-state').strip()!=b'device':
         raise ValueError('设备未就绪')
-    windows=read('shell','dumpsys','window','windows').splitlines()
+    windows=read('shell','dumpsys','window').splitlines()
     if not any(b'mCurrentFocus=' in line and b'com.hypergryph.arknights/' in line for line in windows):
         raise ValueError('请将官服明日方舟切到 MuMu 前台')
     data=read('exec-out','screencap','-p')

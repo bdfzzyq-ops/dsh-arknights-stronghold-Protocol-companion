@@ -5,6 +5,26 @@ from PIL import Image
 from rapidocr_onnxruntime import RapidOCR
 
 
+def read_funds(im, ocr):
+    # Only the two single-digit full-shop examples have been checked.
+    if not shop(im):
+        return None
+    frame = normalized(im)
+    values = []
+    for rect in [(1176, 513, 1220, 544), (1180, 516, 1216, 541)]:
+        tile = frame.crop(rect)
+        tile = tile.resize((tile.width * 3, tile.height * 3))
+        rows, _ = ocr(np.asarray(tile)[:, :, ::-1].copy(), use_det=False, use_cls=False)
+        if not rows or len(rows) != 1:
+            return None
+        value, score = rows[0]
+        value = value.strip()
+        if not score >= 0.7 or len(value) != 1 or value not in '0123456789':
+            return None
+        values.append(int(value))
+    return values[0] if values[0] == values[1] else None
+
+
 def read_cards(im,ocr):
     points=shop(im)
     if not points:

@@ -39,11 +39,14 @@ def shop(im):
         if x<cx<x+w and all(abs(cx-old)>60 for old in centers):
             centers.append(cx)
     centers.sort()
-    if len(centers)!=5 or any(abs(b-a-162)>5 for a,b in zip(centers,centers[1:]) if a!=centers[0]):
+    # The upgrade badge turns grey when funds are below its cost.
+    if len(centers)==5 and abs(centers[0]-387)<=6:
+        centers=centers[1:]
+    if len(centers)!=4 or any(abs(b-a-162)>5 for a,b in zip(centers,centers[1:])):
         return []
-    if abs(centers[0]-387)>6 or abs(centers[1]-528)>6:
+    if any(abs(cx-expected)>6 for cx,expected in zip(centers,(528,690,852,1014))):
         return []
-    return [(round(cx*im.width/1280),round(click_y*im.height/720)) for cx in centers[1:]]
+    return [(round(cx*im.width/1280),round(click_y*im.height/720)) for cx in centers]
 
 
 def preview(im,act=None):
